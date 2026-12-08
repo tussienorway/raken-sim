@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import './styles.css';
 import { AircraftVisualController } from './cockpit/aircraftView';
-import { AvionicsCanvas, type AircraftKind } from './cockpit/avionicsCanvas';
+import { AvionicsCanvas, type AircraftKind, type MfdMode } from './cockpit/avionicsCanvas';
 import { CockpitCameraController } from './cockpit/cockpitCamera';
 import { FlightSoundEngine } from './audio/soundEngine';
 import { InterlinkManager } from './input/interlinkManager';
@@ -20,7 +20,7 @@ import { AeroVectorVisualizer } from './world/aeroVisualizer';
 import { RotorVfxSystem } from './world/rotorVfx';
 import { WEATHER_PRESETS, createSkyDome } from './world/skyShader';
 import { buildBasicWorldScene } from './world/terrainMesh';
-import { HELIPADS, RUNWAY_ENRK, sampleWorldSurface } from './world/worldData';
+import { HELIPADS, RUNWAY_ENRK, getShipPose, sampleWorldSurface } from './world/worldData';
 
 const FIXED_DT = 1 / 240;
 
@@ -105,6 +105,7 @@ async function bootstrap(): Promise<void> {
   let landingLightOn = false;
   let aeroVectorsVisible = false;
   let muted = false;
+  let mfdMode: MfdMode = 'auto';
   let simTimeSec = 0;
 
   const wizard = new CalibrationWizard(interlink, {
@@ -133,13 +134,24 @@ async function bootstrap(): Promise<void> {
           createInitialHelicopterState(vec3(-180, 560, 480), 15, true, 28, true)
         );
         interlink.setEngineCut(true);
+      } else if (activeScenario === 'ship') {
+        const sp = getShipPose(simTimeSec);
+        heliPhysics.reset(
+          createInitialHelicopterState(
+            vec3(sp.deckX - 240, sp.deckY + 75, sp.deckZ + 220),
+            sp.headingDeg,
+            true,
+            22
+          )
+        );
+        interlink.setEngineCut(false);
       } else {
         const pad = HELIPADS[0];
         heliPhysics.reset(createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false));
         interlink.setEngineCut(false);
       }
       scenarios.startScenario(
-        activeScenario as 'free' | 'hover' | 'rig' | 'alpine' | 'auto',
+        activeScenario as 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship',
         heliPhysics.state.headingDeg
       );
     } else {
@@ -147,7 +159,7 @@ async function bootstrap(): Promise<void> {
         createInitialAirplaneState(vec3(-480, RUNWAY_ENRK.elevation + 1.4, 0), 90, false)
       );
       scenarios.startScenario(
-        activeScenario as 'free' | 'hover' | 'rig' | 'alpine' | 'auto',
+        activeScenario as 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship',
         planePhysics.state.headingDeg
       );
     }
@@ -280,6 +292,15 @@ async function bootstrap(): Promise<void> {
       activeScenario = 'auto';
       hud.setScenarioSelect('auto');
       resetCurrentScenario();
+    } else if (e.code === 'F6') {
+      e.preventDefault();
+      activeScenario = 'ship';
+      hud.setScenarioSelect('ship');
+      resetCurrentScenario();
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      const order: MfdMode[] = ['auto', 'map', 'hover'];
+      mfdMode = order[(order.indexOf(mfdMode) + 1) % order.length];
     }
   });
 
@@ -389,12 +410,30 @@ async function bootstrap(): Promise<void> {
     skyDome.update(camera.position, simTimeSec);
 
     const modeLabels = { helisas: 'HeliSAS STAB', raw: 'RÅ MEKANISK', idleup3d: '3D IDLE-UP' };
+    const shipNow = getShipPose(simTimeSec);
+    const activeTarget =
+      activeScenario === 'ship'
+        ? { x: shipNow.deckX, y: shipNow.deckY, z: shipNow.deckZ }
+        : activeScenario === 'rig'
+          ? { x: HELIPADS[4].x, y: HELIPADS[4].y, z: HELIPADS[4].z }
+          : activeScenario === 'alpine'
+            ? { x: HELIPADS[3].x, y: HELIPADS[3].y, z: HELIPADS[3].z }
+            : activeScenario === 'auto'
+              ? { x: RUNWAY_ENRK.centerX, y: RUNWAY_ENRK.elevation, z: RUNWAY_ENRK.centerZ }
+              : { x: HELIPADS[0].x, y: HELIPADS[0].y, z: HELIPADS[0].z };
+
     avionics.update({
       kind: activeKind,
       heli: heliPhysics.state,
       plane: planePhysics.state,
       flightModeLabel: modeLabels[controls.flightMode],
       nightMode: activeWeather === 'night',
+      trimActive: interlink.getForceTrim().active,
+      mfdMode,
+      timeSec: simTimeSec,
+      windFromDeg: windCfg.fromDeg,
+      windSpeedMs: windCfg.speedMs,
+      targetPos: activeTarget,
     });
 
     wizard.tick();

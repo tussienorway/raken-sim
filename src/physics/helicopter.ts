@@ -656,10 +656,10 @@ export class HelicopterPhysics {
         const vLat = dot3(vTan, rightWorld);
         const vLong = dot3(vTan, fwdWorld);
 
-        const muLat = surf.surfaceType === 'water' ? 0.25 : 1.05;
-        const muLong = surf.surfaceType === 'water' ? 0.15 : 0.45;
+        const muLat = surf.surfaceType === 'water' ? 0.25 : 1.15;
+        const muLong = surf.surfaceType === 'water' ? 0.15 : surf.surfaceType === 'rig' ? 0.95 : 0.55;
         const fLat = clamp(-vLat * 5500, -muLat * fNormalMag, muLat * fNormalMag);
-        const fLong = clamp(-vLong * 2200, -muLong * fNormalMag, muLong * fNormalMag);
+        const fLong = clamp(-vLong * 3800, -muLong * fNormalMag, muLong * fNormalMag);
 
         const fPointWorld = add3(fNormal, add3(scale3(rightWorld, fLat), scale3(fwdWorld, fLong)));
         groundForceWorld = add3(groundForceWorld, fPointWorld);

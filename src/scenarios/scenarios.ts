@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { HelicopterState } from '../physics/helicopter';
 import type { AirplaneState } from '../physics/airplane';
-import { HELIPADS, RUNWAY_ENRK, getRigMotion } from '../world/worldData';
+import { HELIPADS, RUNWAY_ENRK, getRigMotion, getShipPose } from '../world/worldData';
 import type { AircraftKind } from '../cockpit/avionicsCanvas';
 
 export interface ScenarioDefinition {
-  id: 'free' | 'hover' | 'rig' | 'alpine' | 'auto';
+  id: 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship';
   title: string;
   brief: string;
   targetPos?: { x: number; y: number; z: number };
@@ -16,7 +16,7 @@ export const SCENARIOS: Record<ScenarioDefinition['id'], ScenarioDefinition> = {
   free: {
     id: 'free',
     title: 'F1: ENRK Fjord Flyplass',
-    brief: 'Fri flyging langs norsk fjord, sykehustak, fjelltopp (680m) og oljeplattform.',
+    brief: 'Fri flyging langs norsk fjord, sykehustak, fjelltopp (680m), oljeplattform og KV Nordkapp.',
   },
   hover: {
     id: 'hover',
@@ -41,6 +41,12 @@ export const SCENARIOS: Record<ScenarioDefinition['id'], ScenarioDefinition> = {
     title: 'F5: Autorotasjon (Motorstopp)',
     brief: 'Senk collective straks for grønn NR (92–107%), glid mot ENRK, flare og sett ned mykt (< 2.8 m/s)!',
     targetPos: { x: RUNWAY_ENRK.centerX, y: RUNWAY_ENRK.elevation, z: RUNWAY_ENRK.centerZ },
+  },
+  ship: {
+    id: 'ship',
+    title: 'F6: Kystvakt-Fregatt i Fart',
+    brief: 'Match kurs & 15 kt fart på KV Nordkapp og land kontrollert på akterdekket!',
+    targetPos: { x: 80, y: 5.4, z: -585 },
   },
 };
 
@@ -110,13 +116,20 @@ export class ScenarioManager {
     }
 
     this.beaconRing.visible = true;
+    let targetX = def.targetPos.x;
     let targetY = def.targetPos.y;
+    let targetZ = def.targetPos.z;
     if (this.activeId === 'rig') {
       targetY += getRigMotion(timeSec).dy + 0.6;
+    } else if (this.activeId === 'ship') {
+      const sp = getShipPose(timeSec);
+      targetX = sp.deckX;
+      targetY = sp.deckY + 0.6;
+      targetZ = sp.deckZ;
     }
-    this.beaconRing.position.set(def.targetPos.x, targetY, def.targetPos.z);
+    this.beaconRing.position.set(targetX, targetY, targetZ);
 
-    const distHoriz = Math.hypot(state.pos.x - def.targetPos.x, state.pos.z - def.targetPos.z);
+    const distHoriz = Math.hypot(state.pos.x - targetX, state.pos.z - targetZ);
     const mat = this.beaconRing.material as THREE.MeshBasicMaterial;
 
     if (this.activeId === 'hover' && kind === 'helicopter') {

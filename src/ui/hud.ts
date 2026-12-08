@@ -44,6 +44,7 @@ export class HudOverlay {
             <option value="rig">F3: Oljeplattform i Sidevind</option>
             <option value="alpine">F4: Alpin Fjelltopp (680m)</option>
             <option value="auto">F5: Autorotasjon (Motorstopp)</option>
+            <option value="ship">F6: Kystvakt-Fregatt i Fart</option>
           </select>
           <select id="sel-weather" class="hud-select" title="Tid &amp; Vær (T)">
             <option value="day">Klar Fjorddag</option>

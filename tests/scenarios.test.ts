@@ -3,7 +3,7 @@ import type { NormalizedControls } from '../src/input/calibration';
 import { HelicopterPhysics, createInitialHelicopterState } from '../src/physics/helicopter';
 import { vec3 } from '../src/physics/math3d';
 import { evaluateWind } from '../src/physics/wind';
-import { HELIPADS, sampleWorldSurface } from '../src/world/worldData';
+import { HELIPADS, getShipPose, sampleWorldSurface } from '../src/world/worldData';
 
 function ctrl(overrides: Partial<NormalizedControls> = {}): NormalizedControls {
   return {
@@ -65,5 +65,32 @@ describe('World Colliders, Moving Offshore Rig, Orographic Wind & Edge Aerodynam
     const lteHeli = new HelicopterPhysics(createInitialHelicopterState(vec3(0, 40, 0), 0, true, 0));
     lteHeli.step(dt, ctrl({ collective: 0.6 }), { speedMs: 12, fromDeg: 270, turbulence: 0 }, sampleWorldSurface, 0);
     expect(lteHeli.state.lteSeverity).toBeGreaterThan(0.2);
+  });
+
+  it('models steaming Coast Guard Frigate (KV Nordkapp) helideck and carries landed helicopter horizontally', () => {
+    const ship0 = getShipPose(0);
+    const ship10 = getShipPose(10);
+    const distMoved = Math.hypot(ship10.deckX - ship0.deckX, ship10.deckZ - ship0.deckZ);
+    expect(distMoved).toBeGreaterThan(40);
+
+    const deckSurf = sampleWorldSurface(ship0.deckX, ship0.deckZ, 0);
+    expect(deckSurf.surfaceType).toBe('rig');
+    expect(deckSurf.platformId).toBe('SHIP');
+    expect(Math.hypot(deckSurf.platformVelocity?.x ?? 0, deckSurf.platformVelocity?.z ?? 0)).toBeGreaterThan(4);
+
+    // Landed helicopter (matched deck speed at touchdown) stays carried horizontally on the moving aft flight deck for 5 seconds
+    const heli = new HelicopterPhysics(
+      createInitialHelicopterState(vec3(ship0.deckX, deckSurf.height + 0.92, ship0.deckZ), ship0.headingDeg, false)
+    );
+    heli.state.vel = vec3(ship0.vx, 0, ship0.vz);
+    const dt = 1 / 240;
+    for (let i = 0; i < 240 * 5; i++) {
+      heli.step(dt, ctrl({ collective: 0.1 }), { speedMs: 3, fromDeg: 270, turbulence: 0.05 }, sampleWorldSurface, i * dt);
+    }
+    const ship5 = getShipPose(5);
+    const deckOffset = Math.hypot(heli.state.pos.x - ship5.deckX, heli.state.pos.z - ship5.deckZ);
+    expect(heli.state.onGround).toBe(true);
+    expect(heli.state.crashed).toBe(false);
+    expect(deckOffset).toBeLessThan(3.0);
   });
 });

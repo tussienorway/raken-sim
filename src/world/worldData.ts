@@ -129,10 +129,84 @@ export function getRigMotion(timeSec: number): { dy: number; pitch: number; roll
   return { dy, pitch, roll, vy };
 }
 
+export interface ShipPose {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  headingRad: number;
+  headingDeg: number;
+  pitch: number;
+  roll: number;
+  deckX: number;
+  deckY: number;
+  deckZ: number;
+}
+
+/**
+ * Computes steaming pose & aft helideck coordinates for Coast Guard Frigate KV Nordkapp
+ * patrolling the deep fjord channel at ~7.5 m/s (14.6 kt).
+ */
+export function getShipPose(timeSec: number): ShipPose {
+  const w = 0.0105; // rad/s -> speed ~ 750 * 0.0105 = 7.87 m/s
+  const ax = 750;
+  const az = 70;
+  const cx = 80;
+  const cz = -585;
+
+  const x = cx + ax * Math.sin(w * timeSec);
+  const z = cz + az * Math.cos(w * timeSec);
+  const vx = ax * w * Math.cos(w * timeSec);
+  const vz = -az * w * Math.sin(w * timeSec);
+
+  const headingRad = Math.atan2(vx, -vz); // 0 = North (-Z), +90deg = East (+X)
+  const headingDeg = ((headingRad * 180) / Math.PI + 360) % 360;
+
+  const dy = 0.24 * Math.sin(timeSec * 1.05);
+  const vy = 0.24 * 1.05 * Math.cos(timeSec * 1.05);
+  const pitch = 0.016 * Math.sin(timeSec * 0.88);
+  const roll = 0.024 * Math.cos(timeSec * 1.12);
+
+  // Aft flight deck center sits 24 m astern of ship center, 5.4 m above waterline
+  const fwdX = Math.sin(headingRad);
+  const fwdZ = -Math.cos(headingRad);
+  const deckX = x - fwdX * 24;
+  const deckZ = z - fwdZ * 24;
+  const deckY = 5.4 + dy;
+
+  return { x, y: dy, z, vx, vy, vz, headingRad, headingDeg, pitch, roll, deckX, deckY, deckZ };
+}
+
 /**
  * Shared deterministic surface collider for BOTH 240 Hz skids/gear/IGE physics AND 3D terrain mesh!
  */
 export function sampleWorldSurface(x: number, z: number, timeSec: number): SurfaceSample {
+  // 0. Check steaming Coast Guard Frigate KV Nordkapp aft flight deck (18m x 14m)
+  const ship = getShipPose(timeSec);
+  const dxS = x - ship.deckX;
+  const dzS = z - ship.deckZ;
+  if (Math.hypot(dxS, dzS) <= 13.5) {
+    // Rotate horizontal offset into ship local deck frame to test rectangular 18x14 flight deck
+    const sinH = Math.sin(ship.headingRad);
+    const cosH = Math.cos(ship.headingRad);
+    const localLong = dxS * sinH - dzS * cosH; // + along bow
+    const localLat = dxS * cosH + dzS * sinH; // + along starboard
+    if (Math.abs(localLong) <= 10.5 && Math.abs(localLat) <= 7.8) {
+      const deckH = ship.deckY + localLat * Math.sin(ship.roll) - localLong * Math.sin(ship.pitch);
+      const normal = vec3(-Math.sin(ship.roll) * cosH, 1, Math.sin(ship.pitch) * cosH);
+      const len = Math.hypot(normal.x, normal.y, normal.z);
+      return {
+        height: deckH,
+        normal: { x: normal.x / len, y: normal.y / len, z: normal.z / len },
+        surfaceType: 'rig',
+        platformVelocity: vec3(ship.vx, ship.vy, ship.vz),
+        platformId: 'SHIP',
+      };
+    }
+  }
+
   // 1. Check elevated / built helipads
   for (const pad of HELIPADS) {
     const dx = x - pad.x;

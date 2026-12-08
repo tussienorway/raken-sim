@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { getNaturalTerrainHeight, HELIPADS, RUNWAY_ENRK } from './worldData';
+import { getNaturalTerrainHeight, getShipPose, HELIPADS, RUNWAY_ENRK } from './worldData';
 
 /**
  * Injects procedural tri-planar rock strata, alpine meadow variation, wet fjord shoreline,
@@ -179,20 +179,79 @@ export function populateFjordScenery(group: THREE.Group): {
   flareMesh.position.copy(flareLight.position);
   group.add(flareLight, flareMesh);
 
-  // Fjord patrol boat cruising in the bay
-  const boat = new THREE.Group();
-  const hull = new THREE.Mesh(
-    new THREE.BoxGeometry(4.4, 2.2, 16),
-    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45 })
+  // Coast Guard Frigate KV Nordkapp (90m naval hull + bridge + spinning radar + lit aft helideck)
+  const frigate = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48, metalness: 0.35 });
+  const superMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.52, metalness: 0.25 });
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xea580c });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(15.2, 6.2, 84), hullMat);
+  hull.position.set(0, 2.3, 0);
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+
+  // Bow wedge & bridge superstructure forward (-Z)
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(7.6, 18, 4), hullMat);
+  bow.rotation.x = -Math.PI / 2;
+  bow.rotation.y = Math.PI / 4;
+  bow.scale.set(1.0, 1.0, 0.42);
+  bow.position.set(0, 2.5, -50);
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(11.4, 9.5, 22), superMat);
+  bridge.position.set(0, 9.5, -14);
+  bridge.castShadow = true;
+
+  const hangarDeck = new THREE.Mesh(new THREE.BoxGeometry(11.0, 5.2, 12), superMat);
+  hangarDeck.position.set(0, 7.6, 4);
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 12, 8), superMat);
+  mast.position.set(0, 19.5, -14);
+
+  const radarBar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.45, 0.6), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+  radarBar.position.set(0, 25.5, -14);
+
+  // Coast Guard orange diagonal hull stripe
+  for (const sx of [-7.65, 7.65]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.4, 14), stripeMat);
+    stripe.position.set(sx, 3.1, -24);
+    frigate.add(stripe);
+  }
+
+  // Aft Helideck centered at local Z = +24, Y = +5.4
+  const flightDeck = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.35, 21), deckMat);
+  flightDeck.position.set(0, 5.24, 24);
+  flightDeck.receiveShadow = true;
+
+  const hMarkMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const hRing = new THREE.Mesh(new THREE.RingGeometry(5.2, 5.8, 28), hMarkMat);
+  hRing.rotation.x = -Math.PI / 2;
+  hRing.position.set(0, 5.44, 24);
+  const hL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.04, 4.4), hMarkMat);
+  hL.position.set(-1.6, 5.44, 24);
+  const hR = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.04, 4.4), hMarkMat);
+  hR.position.set(1.6, 5.44, 24);
+  const hC = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.04, 0.65), hMarkMat);
+  hC.position.set(0, 5.44, 24);
+
+  const deckLedMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+  for (const lx of [-6.8, 6.8]) {
+    for (const lz of [15, 20, 24, 28, 33]) {
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), deckLedMat);
+      led.position.set(lx, 5.52, lz);
+      frigate.add(led);
+    }
+  }
+
+  const wake = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 34),
+    new THREE.MeshBasicMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.34, side: THREE.DoubleSide })
   );
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(3.2, 2.4, 5.2),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
-  );
-  cabin.position.set(0, 2.0, -1.5);
-  boat.add(hull, cabin);
-  boat.position.set(-120, 0.5, -560);
-  group.add(boat);
+  wake.rotation.x = -Math.PI / 2;
+  wake.position.set(0, 0.14, 58);
+
+  frigate.add(hull, bow, bridge, hangarDeck, mast, radarBar, flightDeck, hRing, hL, hR, hC, wake);
+  group.add(frigate);
 
   return {
     update(timeSec: number) {
@@ -200,14 +259,13 @@ export function populateFjordScenery(group: THREE.Group): {
       flareMesh.scale.set(fScale, 0.9 + 0.3 * Math.cos(timeSec * 17.1), fScale);
       flareLight.intensity = 28 + 14 * Math.sin(timeSec * 13.7);
 
-      // Gentle fjord vessel patrol path
-      boat.position.x = -120 + Math.sin(timeSec * 0.03) * 380;
-      boat.position.z = -560 + Math.cos(timeSec * 0.03) * 90;
-      boat.rotation.y = Math.atan2(
-        Math.cos(timeSec * 0.03) * 380,
-        -Math.sin(timeSec * 0.03) * 90
-      );
-      boat.rotation.z = Math.sin(timeSec * 1.4) * 0.03;
+      const sp = getShipPose(timeSec);
+      frigate.position.set(sp.x, sp.y, sp.z);
+      frigate.rotation.order = 'YXZ';
+      frigate.rotation.y = -sp.headingRad;
+      frigate.rotation.x = sp.pitch;
+      frigate.rotation.z = -sp.roll;
+      radarBar.rotation.y = timeSec * 4.2;
     },
   };
 }
