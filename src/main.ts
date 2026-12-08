@@ -13,6 +13,7 @@ import { AirplanePhysics, createInitialAirplaneState } from './physics/airplane'
 import { HelicopterPhysics, createInitialHelicopterState } from './physics/helicopter';
 import { vec3 } from './physics/math3d';
 import type { WindConfig } from './physics/wind';
+import { FlightRecorder } from './replay/flightRecorder';
 import { ScenarioManager } from './scenarios/scenarios';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { HudOverlay } from './ui/hud';
@@ -20,6 +21,7 @@ import { AeroVectorVisualizer } from './world/aeroVisualizer';
 import { RotorVfxSystem } from './world/rotorVfx';
 import { WEATHER_PRESETS, createSkyDome } from './world/skyShader';
 import { buildBasicWorldScene } from './world/terrainMesh';
+import { WeatherVfxSystem } from './world/weatherVfx';
 import { HELIPADS, RUNWAY_ENRK, getShipPose, sampleWorldSurface } from './world/worldData';
 
 const FIXED_DT = 1 / 240;
@@ -75,8 +77,10 @@ async function bootstrap(): Promise<void> {
 
   const world = buildBasicWorldScene(scene);
   const rotorVfx = new RotorVfxSystem(scene);
+  const weatherVfx = new WeatherVfxSystem(scene);
   const aeroViz = new AeroVectorVisualizer(scene);
   const scenarios = new ScenarioManager(scene);
+  const recorder = new FlightRecorder(2700);
   const soundEngine = new FlightSoundEngine();
   const avionics = new AvionicsCanvas();
   const aircraftView = new AircraftVisualController(scene);
@@ -116,6 +120,8 @@ async function bootstrap(): Promise<void> {
   });
 
   const resetCurrentScenario = () => {
+    recorder.exitReplay();
+    recorder.clear();
     if (activeKind === 'helicopter') {
       if (activeScenario === 'rig') {
         const rig = HELIPADS.find((p) => p.id === 'RIG')!;
@@ -183,6 +189,14 @@ async function bootstrap(): Promise<void> {
   };
   applyWeather('day');
 
+  const toggleReplay = () => {
+    if (recorder.isReplaying()) {
+      recorder.exitReplay();
+    } else {
+      recorder.enterReplay();
+    }
+  };
+
   const hud = new HudOverlay(interlink, {
     onSelectAircraft: (k) => {
       activeKind = k;
@@ -219,6 +233,12 @@ async function bootstrap(): Promise<void> {
     onToggleMute: () => {
       muted = !muted;
       soundEngine.setMuted(muted);
+    },
+    onToggleReplay: toggleReplay,
+    onReplayPauseToggle: () => recorder.setPaused(!recorder.isPaused()),
+    onReplaySeek: (sec) => recorder.seek(sec),
+    onReplaySpeedToggle: () => {
+      recorder.setSpeed(recorder.getSpeed() >= 1 ? 0.5 : 1.0);
     },
     onReset: () => resetCurrentScenario(),
     onOpenCalibration: () => wizard.toggle(),
@@ -263,10 +283,12 @@ async function bootstrap(): Promise<void> {
     } else if (e.code === 'Space') {
       interlink.tareCenterNow();
     } else if (e.code === 'KeyT') {
-      const order = ['day', 'sunset', 'fog', 'night'];
+      const order = ['day', 'sunset', 'fog', 'night', 'storm'];
       const next = order[(order.indexOf(activeWeather) + 1) % order.length];
       applyWeather(next);
       hud.setWeatherSelect(next);
+    } else if (e.code === 'KeyP') {
+      toggleReplay();
     } else if (e.code === 'F1') {
       e.preventDefault();
       activeScenario = 'free';
@@ -312,17 +334,26 @@ async function bootstrap(): Promise<void> {
     bloomPass.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // Expose lightweight debug telemetry hook for automated E2E verification
+  // Expose debug & closed-loop test control seam for automated E2E verification
   (window as unknown as Record<string, unknown>).__RAKEN_DEBUG__ = {
     getState: () => ({
       kind: activeKind,
       scenario: activeScenario,
       weather: activeWeather,
       cameraMode: camCtrl.mode,
+      replayActive: recorder.isReplaying(),
+      replayFrames: recorder.getFrameCount(),
       heli: heliPhysics.state,
       plane: planePhysics.state,
       hardware: interlink.getHardwareStatus(),
     }),
+    setControlsOverride: (override: Record<string, unknown> | null) => {
+      interlink.setTestControlsOverride(override);
+    },
+    setReplayMode: (on: boolean) => {
+      if (on) recorder.enterReplay();
+      else recorder.exitReplay();
+    },
   };
 
   let lastTs = performance.now();
@@ -341,56 +372,116 @@ async function bootstrap(): Promise<void> {
     if (controls.resetTriggered) resetCurrentScenario();
     if (controls.cameraTriggered) camCtrl.cycleMode();
 
-    accumulator += frameDt;
-    let steps = 0;
-    while (accumulator >= FIXED_DT && steps < 12) {
-      if (activeKind === 'helicopter') {
-        heliPhysics.step(FIXED_DT, controls, windCfg, sampleWorldSurface, simTimeSec);
-      } else {
-        planePhysics.step(FIXED_DT, controls, windCfg, sampleWorldSurface, simTimeSec);
+    let renderKind = activeKind;
+    let renderPos = activeKind === 'helicopter' ? heliPhysics.state.pos : planePhysics.state.pos;
+    let renderQuat = activeKind === 'helicopter' ? heliPhysics.state.quat : planePhysics.state.quat;
+    let renderControls = controls;
+    const displayHeli = { ...heliPhysics.state };
+    const displayPlane = { ...planePhysics.state };
+
+    if (recorder.isReplaying()) {
+      const rf = recorder.stepReplay(frameDt);
+      if (rf) {
+        renderKind = rf.kind;
+        renderPos = rf.pos;
+        renderQuat = rf.quat;
+        renderControls = {
+          ...controls,
+          roll: rf.roll,
+          pitch: rf.pitch,
+          collective: rf.collective,
+          yaw: rf.yaw,
+        };
+        displayHeli.pos = rf.pos;
+        displayHeli.quat = rf.quat;
+        displayHeli.nrNorm = rf.nrNorm;
+        displayHeli.ngNorm = rf.ngNorm;
+        displayHeli.beta0 = rf.beta0;
+        displayHeli.beta1c = rf.beta1c;
+        displayHeli.beta1s = rf.beta1s;
+        displayHeli.rotorThrustN = rf.rotorThrustN;
+        displayHeli.aglMeters = rf.aglMeters;
+        displayHeli.iasMs = rf.iasMs;
+        displayPlane.pos = rf.pos;
+        displayPlane.quat = rf.quat;
+        displayPlane.propRpm = rf.propRpm;
+        displayPlane.flapsNorm = rf.flapsNorm;
+        displayPlane.aglMeters = rf.aglMeters;
+        displayPlane.iasMs = rf.iasMs;
       }
-      simTimeSec += FIXED_DT;
-      accumulator -= FIXED_DT;
-      steps++;
+    } else {
+      accumulator += frameDt;
+      let steps = 0;
+      while (accumulator >= FIXED_DT && steps < 12) {
+        if (activeKind === 'helicopter') {
+          heliPhysics.step(FIXED_DT, controls, windCfg, sampleWorldSurface, simTimeSec);
+        } else {
+          planePhysics.step(FIXED_DT, controls, windCfg, sampleWorldSurface, simTimeSec);
+        }
+        simTimeSec += FIXED_DT;
+        accumulator -= FIXED_DT;
+        steps++;
+      }
+
+      renderPos = activeKind === 'helicopter' ? heliPhysics.state.pos : planePhysics.state.pos;
+      renderQuat = activeKind === 'helicopter' ? heliPhysics.state.quat : planePhysics.state.quat;
+      recorder.record({
+        timeSec: simTimeSec,
+        kind: activeKind,
+        pos: renderPos,
+        quat: renderQuat,
+        nrNorm: heliPhysics.state.nrNorm,
+        ngNorm: heliPhysics.state.ngNorm,
+        beta0: heliPhysics.state.beta0,
+        beta1c: heliPhysics.state.beta1c,
+        beta1s: heliPhysics.state.beta1s,
+        rotorThrustN: heliPhysics.state.rotorThrustN,
+        aglMeters: activeKind === 'helicopter' ? heliPhysics.state.aglMeters : planePhysics.state.aglMeters,
+        iasMs: activeKind === 'helicopter' ? heliPhysics.state.iasMs : planePhysics.state.iasMs,
+        propRpm: planePhysics.state.propRpm,
+        flapsNorm: planePhysics.state.flapsNorm,
+        roll: controls.roll,
+        pitch: controls.pitch,
+        collective: controls.collective,
+        yaw: controls.yaw,
+      });
     }
 
-    const activePos = activeKind === 'helicopter' ? heliPhysics.state.pos : planePhysics.state.pos;
-    const activeQuat = activeKind === 'helicopter' ? heliPhysics.state.quat : planePhysics.state.quat;
-    const activeG = activeKind === 'helicopter' ? heliPhysics.state.gLoad : planePhysics.state.gLoad;
+    const activeG = renderKind === 'helicopter' ? displayHeli.gLoad : displayPlane.gLoad;
     const shake =
-      activeKind === 'helicopter'
-        ? heliPhysics.state.vibrationLevel
-        : planePhysics.state.stallSeverity;
+      renderKind === 'helicopter'
+        ? displayHeli.vibrationLevel
+        : displayPlane.stallSeverity;
 
     // Follow aircraft with tight shadow frustum for crisp cockpit & skid shadows
     const preset = WEATHER_PRESETS[activeWeather] ?? WEATHER_PRESETS.day;
-    sunLight.target.position.set(activePos.x, activePos.y, activePos.z);
+    sunLight.target.position.set(renderPos.x, renderPos.y, renderPos.z);
     sunLight.position.copy(sunLight.target.position).addScaledVector(preset.sunDir, 220);
 
     const rotorWorldPos = aircraftView.getMainRotorWorldPos();
-    const surfUnder = sampleWorldSurface(activePos.x, activePos.z, simTimeSec);
+    const surfUnder = sampleWorldSurface(renderPos.x, renderPos.z, simTimeSec);
     world.update(
       simTimeSec,
       windCfg.fromDeg,
       windCfg.speedMs,
       preset,
       rotorWorldPos,
-      activeKind === 'helicopter' ? heliPhysics.state.rotorThrustN : 0,
-      activeKind === 'helicopter' ? heliPhysics.state.aglMeters : planePhysics.state.aglMeters,
-      new THREE.Vector3(activePos.x, activePos.y, activePos.z)
+      renderKind === 'helicopter' ? displayHeli.rotorThrustN : 0,
+      renderKind === 'helicopter' ? displayHeli.aglMeters : displayPlane.aglMeters,
+      new THREE.Vector3(renderPos.x, renderPos.y, renderPos.z)
     );
     aircraftView.update(
-      activeKind,
-      heliPhysics.state,
-      planePhysics.state,
-      controls,
+      renderKind,
+      displayHeli,
+      displayPlane,
+      renderControls,
       frameDt,
       landingLightOn,
       simTimeSec
     );
     rotorVfx.update(
-      activeKind === 'helicopter',
-      heliPhysics.state,
+      renderKind === 'helicopter',
+      displayHeli,
       rotorWorldPos,
       aircraftView.container.quaternion,
       surfUnder,
@@ -398,15 +489,16 @@ async function bootstrap(): Promise<void> {
       simTimeSec
     );
     aeroViz.update(
-      activeKind,
-      heliPhysics.state,
-      planePhysics.state,
+      renderKind,
+      displayHeli,
+      displayPlane,
       rotorWorldPos,
       aircraftView.container.quaternion
     );
-    soundEngine.update(activeKind, heliPhysics.state, planePhysics.state, simTimeSec);
-    const scHud = scenarios.update(activeKind, heliPhysics.state, planePhysics.state, frameDt, simTimeSec);
-    camCtrl.update(camera, activePos, activeQuat, activeKind, activeG, shake, simTimeSec, frameDt);
+    soundEngine.update(renderKind, displayHeli, displayPlane, simTimeSec);
+    const scHud = scenarios.update(renderKind, displayHeli, displayPlane, frameDt, simTimeSec);
+    camCtrl.update(camera, renderPos, renderQuat, renderKind, activeG, shake, simTimeSec, frameDt);
+    weatherVfx.update(activeWeather === 'storm', camera.position, displayHeli.windWorld, frameDt);
     skyDome.update(camera.position, simTimeSec);
 
     const modeLabels = { helisas: 'HeliSAS STAB', raw: 'RÅ MEKANISK', idleup3d: '3D IDLE-UP' };
@@ -438,10 +530,10 @@ async function bootstrap(): Promise<void> {
 
     wizard.tick();
     hud.update({
-      kind: activeKind,
-      heli: heliPhysics.state,
-      plane: planePhysics.state,
-      controls,
+      kind: renderKind,
+      heli: displayHeli,
+      plane: displayPlane,
+      controls: renderControls,
       flightMode: controls.flightMode,
       trimActive: interlink.getForceTrim().active,
       cameraLabel: camCtrl.getModeLabel(),
@@ -451,6 +543,11 @@ async function bootstrap(): Promise<void> {
       fps: fpsAvg,
       scenarioTitle: scHud.title,
       scenarioProgressHtml: scHud.html,
+      replayActive: recorder.isReplaying(),
+      replayPaused: recorder.isPaused(),
+      replaySpeed: recorder.getSpeed(),
+      replayCursorSec: recorder.getCursorSec(),
+      replayDurationSec: recorder.getDuration(),
     });
 
     composer.render();

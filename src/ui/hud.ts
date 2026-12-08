@@ -16,6 +16,10 @@ export interface HudCallbacks {
   onToggleAeroVectors: () => void;
   onToggleLights: () => void;
   onToggleMute: () => void;
+  onToggleReplay: () => void;
+  onReplayPauseToggle: () => void;
+  onReplaySeek: (sec: number) => void;
+  onReplaySpeedToggle: () => void;
   onReset: () => void;
   onOpenCalibration: () => void;
 }
@@ -51,6 +55,7 @@ export class HudOverlay {
             <option value="sunset">Gyllen Kveldssol</option>
             <option value="fog">Fjordtåke &amp; Vind</option>
             <option value="night">Natt-Operasjon</option>
+            <option value="storm">Nordnorsk Snøbyge</option>
           </select>
         </div>
 
@@ -62,6 +67,7 @@ export class HudOverlay {
           <button class="hud-pill" id="btn-light" title="Søkelys (L)">Lys</button>
           <button class="hud-pill" id="btn-auth" title="Motor kutt / Autorotasjon (X)">Motor PÅ</button>
           <button class="hud-pill" id="btn-cold" title="Cold &amp; Dark oppstart (G)">Cold</button>
+          <button class="hud-pill" id="btn-replay" title="Instant 3D Replay (P)">Replay</button>
           <button class="hud-pill" id="btn-mute" title="Lyd av/på (M)">Lyd</button>
           <button class="hud-pill" id="btn-reset" title="Reset (R)">Reset</button>
         </div>
@@ -73,6 +79,16 @@ export class HudOverlay {
       </header>
 
       <div class="hud-scenario-card" id="hud-scenario-card"></div>
+
+      <div class="replay-bar hidden" id="replay-bar">
+        <span class="replay-tag">REPLAY</span>
+        <button class="mini-btn" id="rep-pause">Pause</button>
+        <button class="mini-btn" id="rep-back">-10s</button>
+        <button class="mini-btn" id="rep-speed">1.0x</button>
+        <input type="range" id="rep-slider" min="0" max="1000" value="0" />
+        <span id="rep-time">0.0s / 0.0s</span>
+        <button class="btn-primary" id="rep-exit">Avslutt (P)</button>
+      </div>
 
       <div class="hud-crash-banner hidden" id="hud-crash-banner">
         <div class="crash-title" id="crash-title">KRASJ</div>
@@ -127,6 +143,20 @@ export class HudOverlay {
     this.root.querySelector('#btn-light')?.addEventListener('click', () => this.cb.onToggleLights());
     this.root.querySelector('#btn-auth')?.addEventListener('click', () => this.cb.onToggleEngineCut());
     this.root.querySelector('#btn-cold')?.addEventListener('click', () => this.cb.onColdStart());
+    this.root.querySelector('#btn-replay')?.addEventListener('click', () => this.cb.onToggleReplay());
+    this.root.querySelector('#rep-exit')?.addEventListener('click', () => this.cb.onToggleReplay());
+    this.root.querySelector('#rep-pause')?.addEventListener('click', () => this.cb.onReplayPauseToggle());
+    this.root.querySelector('#rep-speed')?.addEventListener('click', () => this.cb.onReplaySpeedToggle());
+    this.root.querySelector('#rep-back')?.addEventListener('click', () => {
+      const sl = this.root.querySelector('#rep-slider') as HTMLInputElement | null;
+      const cur = Number(sl?.dataset.curSec ?? 0);
+      this.cb.onReplaySeek(Math.max(0, cur - 10));
+    });
+    this.root.querySelector('#rep-slider')?.addEventListener('input', (e) => {
+      const el = e.target as HTMLInputElement;
+      const dur = Number(el.dataset.durSec ?? 1);
+      this.cb.onReplaySeek((Number(el.value) / 1000) * dur);
+    });
     this.root.querySelector('#btn-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     this.root.querySelector('#btn-reset')?.addEventListener('click', () => this.cb.onReset());
     this.root.querySelector('#btn-crash-reset')?.addEventListener('click', () => this.cb.onReset());
@@ -164,6 +194,11 @@ export class HudOverlay {
     fps: number;
     scenarioTitle: string;
     scenarioProgressHtml: string;
+    replayActive: boolean;
+    replayPaused: boolean;
+    replaySpeed: number;
+    replayCursorSec: number;
+    replayDurationSec: number;
   }): void {
     const btnHeli = this.root.querySelector('#btn-heli');
     const btnPlane = this.root.querySelector('#btn-plane');
@@ -182,7 +217,30 @@ export class HudOverlay {
     if (btnCam) btnCam.textContent = params.cameraLabel;
 
     this.root.querySelector('#btn-trim')?.classList.toggle('active', params.trimActive);
+    this.root.querySelector('#btn-replay')?.classList.toggle('active', params.replayActive);
     this.root.querySelector('#btn-aero')?.classList.toggle('active', params.aeroVisible);
+
+    const repBar = this.root.querySelector('#replay-bar');
+    if (repBar) {
+      repBar.classList.toggle('hidden', !params.replayActive);
+      if (params.replayActive) {
+        const repPause = this.root.querySelector('#rep-pause');
+        if (repPause) repPause.textContent = params.replayPaused ? 'Spill' : 'Pause';
+        const repSpd = this.root.querySelector('#rep-speed');
+        if (repSpd) repSpd.textContent = `${params.replaySpeed.toFixed(1)}x`;
+        const repTime = this.root.querySelector('#rep-time');
+        if (repTime) {
+          repTime.textContent = `${params.replayCursorSec.toFixed(1)}s / ${params.replayDurationSec.toFixed(1)}s`;
+        }
+        const sl = this.root.querySelector('#rep-slider') as HTMLInputElement | null;
+        if (sl) {
+          sl.dataset.curSec = String(params.replayCursorSec);
+          sl.dataset.durSec = String(Math.max(0.1, params.replayDurationSec));
+          const frac = params.replayDurationSec > 0 ? params.replayCursorSec / params.replayDurationSec : 0;
+          sl.value = String(Math.round(frac * 1000));
+        }
+      }
+    }
     this.root.querySelector('#btn-light')?.classList.toggle('active', params.lightOn);
     this.root.querySelector('#btn-mute')?.classList.toggle('active', !params.muted);
 

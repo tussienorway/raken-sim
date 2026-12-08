@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export interface WeatherPreset {
-  id: 'day' | 'sunset' | 'fog' | 'night';
+  id: 'day' | 'sunset' | 'fog' | 'night' | 'storm';
   sunDir: THREE.Vector3;
   zenithColor: THREE.Color;
   horizonColor: THREE.Color;
@@ -71,6 +71,20 @@ export const WEATHER_PRESETS: Record<string, WeatherPreset> = {
     windSpeedMs: 4.5,
     windFromDeg: 270,
     turbulence: 0.25,
+  },
+  storm: {
+    id: 'storm',
+    sunDir: new THREE.Vector3(0.2, 0.35, 0.4).normalize(),
+    zenithColor: new THREE.Color(0x3a4a5e),
+    horizonColor: new THREE.Color(0x7c8b9b),
+    sunColor: new THREE.Color(0xb8c7d9),
+    sunIntensity: 0.95,
+    hemiIntensity: 0.72,
+    fogDensity: 0.0011,
+    nightFactor: 0.28,
+    windSpeedMs: 9.5,
+    windFromDeg: 325,
+    turbulence: 0.78,
   },
 };
 
