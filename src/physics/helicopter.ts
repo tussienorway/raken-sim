@@ -138,7 +138,8 @@ export function createInitialHelicopterState(
   headingDeg = 0,
   startAirborne = false,
   forwardSpeedMs = 0,
-  engineCut = false
+  engineCut = false,
+  coldAndDark = false
 ): HelicopterState {
   const quat = quatFromEulerYXZ((headingDeg * Math.PI) / 180, 0, 0);
   const vel =
@@ -146,20 +147,21 @@ export function createInitialHelicopterState(
       ? quatRotateVec(quat, vec3(0, 0, -forwardSpeedMs))
       : vec3(0, 0, 0);
 
+  const off = coldAndDark;
   return {
     pos: { ...pos },
     vel,
     quat,
     omegaBody: vec3(0, 0, 0),
-    nrNorm: 1.0,
-    ngNorm: engineCut ? 0.0 : 1.0,
-    torquePct: startAirborne ? 68 : 24,
+    nrNorm: off ? 0.0 : 1.0,
+    ngNorm: off || engineCut ? 0.0 : 1.0,
+    torquePct: off ? 0 : startAirborne ? 68 : 24,
     collectiveDeg: startAirborne ? 7.8 : 2.0,
-    beta0: startAirborne ? 0.045 : 0.015,
+    beta0: off ? -0.048 : startAirborne ? 0.045 : 0.015,
     beta1c: 0,
     beta1s: 0,
-    inducedVel: startAirborne ? 8.5 : 4.2,
-    rotorThrustN: startAirborne ? HELI_SPECS.massKg * HELI_SPECS.gravity : 3000,
+    inducedVel: off ? 0.0 : startAirborne ? 8.5 : 4.2,
+    rotorThrustN: off ? 0 : startAirborne ? HELI_SPECS.massKg * HELI_SPECS.gravity : 3000,
     tailThrustN: 0,
     iasMs: forwardSpeedMs,
     tasMs: forwardSpeedMs,
@@ -178,8 +180,8 @@ export function createInitialHelicopterState(
     vrsSeverity: 0,
     retreatingStallSeverity: 0,
     lteSeverity: 0,
-    autorotating: engineCut,
-    engineCut,
+    autorotating: engineCut && !off,
+    engineCut: engineCut || off,
     onGround: !startAirborne,
     dynamicRolloverRisk: 0,
     skidCompression: [0, 0, 0, 0],
@@ -310,7 +312,8 @@ export class HelicopterPhysics {
     s.beta1s = lerp(s.beta1s, targetBeta1s, flapBlend);
 
     // 3. Glauert Induced Inflow, ETL, Cheeseman-Bennett IGE & Vortex Ring State (VRS)
-    const omega = Math.max(4.0, HELI_SPECS.nominalOmega * s.nrNorm);
+    const omega = Math.max(0.0, HELI_SPECS.nominalOmega * s.nrNorm);
+    const omegaSafe = Math.max(2.0, omega);
     const R = HELI_SPECS.rotorRadius;
     const diskArea = Math.PI * R * R;
     const hoverThrust = HELI_SPECS.massKg * HELI_SPECS.gravity;
@@ -329,7 +332,7 @@ export class HelicopterPhysics {
       s.igeFactor = 0;
     }
 
-    // Horizontal speed reduces induced inflow (Effective Translational Lift)
+    // Horizontal speed reduces induced inflow (Effective Translational Lift + Vuichard lateral recovery)
     const vHorizAir = Math.hypot(vAirBody.x, vAirBody.z);
     s.etlFactor = clamp((vHorizAir - 4.0) / 8.5, 0, 1);
 
@@ -338,20 +341,22 @@ export class HelicopterPhysics {
     const thrustEst = Math.max(0, s.rotorThrustN);
     const vHoverLocal = Math.sqrt(thrustEst / (2 * rho * diskArea));
 
-    // Vortex Ring State (VRS): descending into own downwash (0.28*vh .. 1.55*vh) at low forward speed (< 0.72*vh)
+    // Vortex Ring State (VRS): descending into own downwash (0.28*vh .. 1.65*vh) at low horizontal speed (< 0.72*vh)
     const descentRatio = -vClimbAir / Math.max(2.0, vh);
     const horizRatio = vHorizAir / Math.max(2.0, vh);
     let vrsSeverity = 0;
-    if (!s.onGround && !s.engineCut && s.rotorThrustN > 3500 && descentRatio > 0.28 && descentRatio < 1.55 && horizRatio < 0.72) {
-      const vertBell = Math.sin(clamp((descentRatio - 0.28) / 1.27, 0, 1) * Math.PI);
+    if (!s.onGround && !s.engineCut && s.rotorThrustN > 3500 && descentRatio > 0.28 && descentRatio < 1.65 && horizRatio < 0.72) {
+      const vertBell = Math.sin(clamp((descentRatio - 0.28) / 1.37, 0, 1) * Math.PI);
       const horizMask = clamp(1 - horizRatio / 0.72, 0, 1);
-      vrsSeverity = clamp(vertBell * horizMask * 1.35, 0, 1);
+      vrsSeverity = clamp(vertBell * horizMask * 1.45, 0, 1);
     }
     s.vrsSeverity = lerp(s.vrsSeverity, vrsSeverity, Math.min(1, dt * 10));
 
     // Glauert / Windmill-Brake induced inflow solver
     let targetVi: number;
-    if (colDeg < 0 && mode === 'idleup3d') {
+    if (s.nrNorm < 0.15) {
+      targetVi = 0;
+    } else if (colDeg < 0 && mode === 'idleup3d') {
       targetVi = -Math.sqrt(Math.abs(s.rotorThrustN) / (2 * rho * diskArea)) * (1 - 0.35 * s.etlFactor);
     } else if (vClimbAir < -1.5 * vh) {
       // Windmill brake / autorotation upward flow regime: induced velocity opposes upward stream slightly
@@ -362,8 +367,8 @@ export class HelicopterPhysics {
       targetVi = (vHoverLocal * vHoverLocal) / (vTotalMag * igeK);
     }
     if (vClimbAir < -0.22 * vh && s.vrsSeverity > 0.04) {
-      // VRS increases downward induced velocity dramatically and causes loss of lift + sink
-      targetVi += s.vrsSeverity * (9.5 + 0.55 * Math.max(0, colDeg));
+      // VRS recirculation: pulling collective feeds vortex energy and causes severe downward sink!
+      targetVi += s.vrsSeverity * (11.5 + 0.85 * Math.max(0, colDeg));
     }
     s.inducedVel = lerp(s.inducedVel, targetVi, Math.min(1, dt / 0.10));
 
@@ -407,24 +412,21 @@ export class HelicopterPhysics {
 
     const bladeFactor = (HELI_SPECS.numBlades * HELI_SPECS.bladeChord) / NUM_AZIMUTH;
 
+    // Azimuthal cyclic feathering trims lift asymmetry in forward flight:
+    // Advancing sector (psi=pi/2) feathers DOWN while retreating sector (psi=3pi/2) feathers UP,
+    // causing retreating blade stall at high advance ratio mu!
+    const trimCyclicLat = clamp(mu * 0.28, 0, 0.16) + cmdPitch * 0.035;
+    const trimCyclicLong = -cmdRoll * 0.045;
+
     for (let ai = 0; ai < NUM_AZIMUTH; ai++) {
       const psi = (ai / NUM_AZIMUTH) * Math.PI * 2;
       const cosP = Math.cos(psi);
       const sinP = Math.sin(psi);
-      // Blade span unit vector from hub at azimuth psi (CCW: psi=0 at +Z, psi=pi/2 at +X):
-      // spanDir = (sinP, 0, cosP)
-      // Tangential velocity of blade tip-ward motion (in direction of rotation):
-      // d/dpsi(sinP, 0, cosP) = (cosP, 0, -sinP)
-      // Wait: at psi=pi/2 (right +X), d/dpsi = (0, 0, -1) = moving FORWARD (-Z)! That's the advancing blade when flying forward!
-      // At psi=3pi/2 (left -X), d/dpsi = (0, 0, +1) = moving AFT (+Z)! That's the retreating blade!
       const tanX = cosP;
       const tanZ = -sinP;
-
-      // Air velocity component opposing blade tangential motion:
-      // Blade moves along tanDir, so air relative to blade along tanDir is -(vxAir*tanX + vzAir*tanZ) + omega*r
-      // Wait: if helicopter flies forward (-Z), air flows aft (+Z), so vzAir > 0.
-      // On advancing side (psi=pi/2, tanZ=-1), air flows against blade: -(vzAir * -1) = +vzAir! Matches!
-      const vAirAlongTan = -(vxAir * tanX + vzAir * tanZ);
+      // vAirBody is aircraft velocity relative to air, so oncoming air opposing blade tangent is +dot(vAirBody, tanDir)
+      const vAirAlongTan = vxAir * tanX + vzAir * tanZ;
+      const cyclicFeather = -trimCyclicLat * sinP + trimCyclicLong * cosP;
 
       let secLift = 0;
       let secStall = 0;
@@ -445,9 +447,10 @@ export class HelicopterPhysics {
         const uSq = uT * uT + uP * uP;
         const uMag = Math.sqrt(uSq);
         const phi = Math.atan2(uP, Math.max(0.5, Math.abs(uT)));
-        // Effective twist (-4 deg root-to-tip washout)
+        // Effective twist (-4 deg root-to-tip washout) + azimuthal cyclic pitch feathering
         const twist = ((-4.0 * (rNorm - 0.55)) * Math.PI) / 180;
-        const alpha = (uT >= 0 ? theta0 + twist - phi : -(theta0 + twist) + phi);
+        const pitchBlade = theta0 + twist + cyclicFeather;
+        const alpha = (uT >= 0 ? pitchBlade - phi : -pitchBlade + phi);
         const mach = uMag / atmo.speedOfSoundMs;
 
         const { cl, cd } = rotorAirfoilPolar(alpha, mach);
@@ -484,6 +487,11 @@ export class HelicopterPhysics {
       if (secStall > maxStallFraction) maxStallFraction = secStall;
     }
 
+    // VRS recirculation thrust degradation: in deep VRS rotor stalls into turbulent ring
+    if (s.vrsSeverity > 0.05) {
+      totalThrust *= 1 - 0.44 * s.vrsSeverity;
+    }
+
     s.retreatingStallSeverity = lerp(
       s.retreatingStallSeverity,
       clamp(maxStallFraction * clamp(mu / 0.18, 0, 1), 0, 1),
@@ -504,26 +512,30 @@ export class HelicopterPhysics {
         s.beta1s * starflexSpring
     );
 
-    // Coning angle beta0 proportional to thrust vs centrifugal stiffness
-    const targetBeta0 = clamp(0.012 + 0.055 * (totalThrust / hoverThrust) / Math.max(0.4, s.nrNorm * s.nrNorm), -0.04, 0.14);
+    // Coning angle beta0: negative static blade droop (-0.048 rad) when NR=0, rising with centrifugal lift
+    const centStiff = s.nrNorm * s.nrNorm;
+    const droop = -0.048 * (1 - clamp(centStiff / 0.25, 0, 1));
+    const aeroCone = 0.055 * (totalThrust / hoverThrust) * clamp(centStiff / 0.5, 0, 1);
+    const targetBeta0 = clamp(droop + 0.020 * clamp(centStiff / 0.3, 0, 1) + aeroCone, -0.06, 0.14);
     s.beta0 = lerp(s.beta0, targetBeta0, Math.min(1, dt * 18));
 
-    // 6. Turboshaft Engine (NG), Governor & Sprag Freewheeling Clutch
+    // 6. Turboshaft Engine (NG), Starter Spool-Up, Governor & Sprag Freewheeling Clutch
     const targetNr = mode === 'idleup3d' ? 1.05 : 1.0;
     const targetNg = s.engineCut ? 0.0 : clamp(0.68 + 0.34 * targetNr, 0, 1.05);
-    const ngTau = s.engineCut ? 2.4 : 0.75;
+    const ngTau = s.engineCut ? 2.4 : s.ngNorm < 0.5 ? 1.35 : 0.70;
     s.ngNorm = lerp(s.ngNorm, targetNg, Math.min(1, dt / ngTau));
 
     let clutchTorque = 0;
-    const isAuto = s.engineCut || s.ngNorm < s.nrNorm - 0.04;
+    const isAuto = s.engineCut || (s.nrNorm > 0.35 && s.ngNorm < s.nrNorm - 0.06);
     s.autorotating = isAuto && !s.onGround;
 
-    if (!s.engineCut && s.ngNorm > 0.3) {
+    if (!s.engineCut && s.ngNorm > 0.12) {
       const nrErr = targetNr - s.nrNorm;
       this.govIntegral = clamp(this.govIntegral + nrErr * dt * 4.5, 0.02, 1.25);
       const govCmd = clamp(this.govIntegral + nrErr * 8.5, 0.02, 1.30);
-      const maxTorqueAtOmega = HELI_SPECS.maxEnginePowerW / Math.max(15, omega);
-      const desiredEngTorque = govCmd * maxTorqueAtOmega * clamp(s.ngNorm, 0, 1.05);
+      const maxTorqueAtOmega = HELI_SPECS.maxEnginePowerW / omegaSafe;
+      const ngPowerFactor = clamp((s.ngNorm - 0.10) / 0.65, 0.08, 1.05);
+      const desiredEngTorque = govCmd * maxTorqueAtOmega * ngPowerFactor;
       this.engineTorqueFiltered = lerp(this.engineTorqueFiltered, desiredEngTorque, Math.min(1, dt / 0.06));
 
       // Sprag freewheeling clutch ONLY transmits positive drive torque from engine to rotor

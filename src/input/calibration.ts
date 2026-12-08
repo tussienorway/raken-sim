@@ -2,6 +2,42 @@ export type LogicalAxisName = 'roll' | 'pitch' | 'collective' | 'yaw' | 'rotary'
 
 export type FlightMode = 'helisas' | 'raw' | 'idleup3d';
 
+export interface ForceTrimState {
+  active: boolean;
+  roll: number;
+  pitch: number;
+  yaw: number;
+}
+
+export function createEmptyForceTrim(): ForceTrimState {
+  return { active: false, roll: 0, pitch: 0, yaw: 0 };
+}
+
+export function captureForceTrim(roll: number, pitch: number, yaw: number): ForceTrimState {
+  return {
+    active: true,
+    roll: Math.max(-0.85, Math.min(0.85, roll)),
+    pitch: Math.max(-0.85, Math.min(0.85, pitch)),
+    yaw: Math.max(-0.85, Math.min(0.85, yaw)),
+  };
+}
+
+export function resetForceTrim(): ForceTrimState {
+  return createEmptyForceTrim();
+}
+
+export function applyForceTrim(
+  raw: { roll: number; pitch: number; yaw: number },
+  trim: ForceTrimState
+): { roll: number; pitch: number; yaw: number } {
+  if (!trim.active) return { ...raw };
+  return {
+    roll: Math.max(-1, Math.min(1, raw.roll + trim.roll)),
+    pitch: Math.max(-1, Math.min(1, raw.pitch + trim.pitch)),
+    yaw: Math.max(-1, Math.min(1, raw.yaw + trim.yaw)),
+  };
+}
+
 export interface AxisCalibration {
   /** Evdev ABS axis code as string, e.g. '0', '1', '2', '3', '4' */
   code: string;

@@ -185,6 +185,77 @@ describe('Helicopter 240 Hz BEMT Physics', () => {
     // which when inverted (180 deg roll) points UP in world coordinates!
     expect(inv.state.aeroThrustWorld.y).toBeGreaterThan(HELI_SPECS.massKg * HELI_SPECS.gravity * 0.9);
   });
+
+  it('exhibits retreating sector higher AoA/stall than advancing sector under forward cyclic feathering', () => {
+    const dt = 1 / 240;
+    const fast = new HelicopterPhysics(createInitialHelicopterState(vec3(0, 300, 0), 0, true, 68));
+    for (let i = 0; i < 90; i++) {
+      fast.step(
+        dt,
+        makeControls({ collective: 0.92, pitch: -0.65, flightMode: 'raw' }),
+        CALM_WIND,
+        FLAT_GROUND,
+        i * dt
+      );
+    }
+    // Index 3 = psi 90deg (+X advancing right), Index 9 = psi 270deg (-X retreating left)
+    expect(fast.state.azimuthStall[9]).toBeGreaterThan(fast.state.azimuthStall[3]);
+  });
+
+  it('recovers from deep VRS faster and with less altitude loss using lateral Vuichard technique', () => {
+    const dt = 1 / 240;
+    const makeVrs = () => {
+      const h = new HelicopterPhysics(createInitialHelicopterState(vec3(0, 250, 0), 0, true, 0));
+      h.state.vel = vec3(0, -7.8, 0);
+      for (let i = 0; i < 120; i++) {
+        h.step(dt, makeControls({ collective: 0.62 }), CALM_WIND, FLAT_GROUND, i * dt);
+      }
+      return h;
+    };
+
+    const neutral = makeVrs();
+    const vuichard = makeVrs();
+    expect(vuichard.state.vrsSeverity).toBeGreaterThan(0.45);
+
+    for (let i = 0; i < 240 * 3; i++) {
+      neutral.step(dt, makeControls({ collective: 0.72, roll: 0 }), CALM_WIND, FLAT_GROUND, 0.5 + i * dt);
+      // Realistic Vuichard recovery: ~18 deg lateral bank for 1.2s to slide out of vortex ring, then level wings
+      const bankCmd = i < 240 * 1.2 ? 0.32 : vuichard.state.rollDeg > 3 ? -0.18 : 0;
+      vuichard.step(
+        dt,
+        makeControls({ collective: 0.72, roll: bankCmd }),
+        CALM_WIND,
+        FLAT_GROUND,
+        0.5 + i * dt
+      );
+    }
+
+    expect(vuichard.state.vrsSeverity).toBeLessThan(0.10);
+    expect(vuichard.state.pos.y).toBeGreaterThan(neutral.state.pos.y);
+  });
+
+  it('supports Cold & Dark turbine spool-up from static blade droop to flight NR without ground spinout', () => {
+    const dt = 1 / 240;
+    const cold = new HelicopterPhysics(
+      createInitialHelicopterState(vec3(0, 0.96, 0), 0, false, 0, true, true)
+    );
+
+    expect(cold.state.nrNorm).toBe(0);
+    expect(cold.state.ngNorm).toBe(0);
+    expect(cold.state.beta0).toBeLessThan(-0.03);
+
+    // Switch fuel/ignition ON (engineCut: false) and hold collective flat on pad
+    for (let i = 0; i < 240 * 12; i++) {
+      cold.step(dt, makeControls({ collective: 0.15, engineCut: false }), CALM_WIND, FLAT_GROUND, i * dt);
+    }
+
+    expect(cold.state.ngNorm).toBeGreaterThan(0.9);
+    expect(cold.state.nrNorm).toBeGreaterThan(0.95);
+    expect(cold.state.beta0).toBeGreaterThan(0.01);
+    expect(Math.abs(cold.state.omegaBody.y)).toBeLessThan(0.15);
+    expect(cold.state.onGround).toBe(true);
+    expect(cold.state.crashed).toBe(false);
+  });
 });
 
 describe('STOL Bush Airplane 6-Panel Strip Physics', () => {

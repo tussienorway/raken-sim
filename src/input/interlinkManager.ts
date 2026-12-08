@@ -1,11 +1,16 @@
 import {
+  applyForceTrim,
   autoTareFromSnapshot,
+  captureForceTrim,
   cloneCalibration,
   createDefaultCalibration,
+  createEmptyForceTrim,
   decodeFlightModeFromButtons,
   expandDynamicStops,
   mapAxisValue,
+  resetForceTrim,
   type FlightMode,
+  type ForceTrimState,
   type InterlinkCalibration,
   type LogicalAxisName,
   type NormalizedControls,
@@ -50,6 +55,9 @@ export class InterlinkManager {
   private kbRotary = 0.0;
   private pendingReset = false;
   private pendingCamera = false;
+  private forceTrim: ForceTrimState = createEmptyForceTrim();
+  private lastTrimmedOut = { roll: 0, pitch: 0, yaw: 0 };
+  private testControlsOverride: Partial<NormalizedControls> | null = null;
   private onUpdateCallbacks = new Set<() => void>();
   private gamepadIndex: number | null = null;
   private destroyed = false;
@@ -180,6 +188,28 @@ export class InterlinkManager {
 
   public setKeyboardCollective(val: number): void {
     this.kbCollective = Math.max(0, Math.min(1, val));
+  }
+
+  public getForceTrim(): ForceTrimState {
+    return this.forceTrim;
+  }
+
+  public toggleOrCaptureForceTrim(resetOnly = false): ForceTrimState {
+    if (resetOnly) {
+      this.forceTrim = resetForceTrim();
+    } else {
+      this.forceTrim = captureForceTrim(
+        this.lastTrimmedOut.roll,
+        this.lastTrimmedOut.pitch,
+        this.lastTrimmedOut.yaw
+      );
+    }
+    this.notifyUpdate();
+    return this.forceTrim;
+  }
+
+  public setTestControlsOverride(override: Partial<NormalizedControls> | null): void {
+    this.testControlsOverride = override;
   }
 
   private getActiveFlightMode(): FlightMode {
@@ -386,21 +416,29 @@ export class InterlinkManager {
       }
     }
 
+    const trimmed = applyForceTrim({ roll, pitch, yaw }, this.forceTrim);
+    this.lastTrimmedOut = trimmed;
+
     const resetTriggered = this.pendingReset;
     const cameraTriggered = this.pendingCamera;
     this.pendingReset = false;
     this.pendingCamera = false;
 
-    return {
-      roll: Math.max(-1, Math.min(1, roll)),
-      pitch: Math.max(-1, Math.min(1, pitch)),
+    const result: NormalizedControls = {
+      roll: trimmed.roll,
+      pitch: trimmed.pitch,
       collective: Math.max(0, Math.min(1, collective)),
-      yaw: Math.max(-1, Math.min(1, yaw)),
+      yaw: trimmed.yaw,
       rotary: Math.max(0, Math.min(1, rotary)),
       flightMode: this.getActiveFlightMode(),
       engineCut: this.isEngineCut(),
       resetTriggered,
       cameraTriggered,
     };
+
+    if (this.testControlsOverride) {
+      return { ...result, ...this.testControlsOverride };
+    }
+    return result;
   }
 }

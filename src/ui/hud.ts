@@ -10,6 +10,8 @@ export interface HudCallbacks {
   onSelectWeather: (id: string) => void;
   onCycleFlightMode: () => void;
   onToggleEngineCut: () => void;
+  onCaptureTrim: (reset: boolean) => void;
+  onColdStart: () => void;
   onCycleCamera: () => void;
   onToggleAeroVectors: () => void;
   onToggleLights: () => void;
@@ -53,10 +55,12 @@ export class HudOverlay {
 
         <div class="hud-group">
           <button class="hud-pill" id="btn-mode" title="Flymodus (F)">HeliSAS</button>
+          <button class="hud-pill" id="btn-trim" title="Force Trim (B = sett, Alt+B / dobbelklikk = nullstill)">Trim</button>
           <button class="hud-pill" id="btn-cam" title="Kamera (C)">Cockpit [1P]</button>
           <button class="hud-pill" id="btn-aero" title="3D Krefter (V)">Aero</button>
           <button class="hud-pill" id="btn-light" title="Søkelys (L)">Lys</button>
           <button class="hud-pill" id="btn-auth" title="Motor kutt / Autorotasjon (X)">Motor PÅ</button>
+          <button class="hud-pill" id="btn-cold" title="Cold &amp; Dark oppstart (G)">Cold</button>
           <button class="hud-pill" id="btn-mute" title="Lyd av/på (M)">Lyd</button>
           <button class="hud-pill" id="btn-reset" title="Reset (R)">Reset</button>
         </div>
@@ -113,10 +117,15 @@ export class HudOverlay {
       this.cb.onSelectWeather((e.target as HTMLSelectElement).value);
     });
     this.root.querySelector('#btn-mode')?.addEventListener('click', () => this.cb.onCycleFlightMode());
+    this.root.querySelector('#btn-trim')?.addEventListener('click', (e) =>
+      this.cb.onCaptureTrim((e as MouseEvent).altKey)
+    );
+    this.root.querySelector('#btn-trim')?.addEventListener('dblclick', () => this.cb.onCaptureTrim(true));
     this.root.querySelector('#btn-cam')?.addEventListener('click', () => this.cb.onCycleCamera());
     this.root.querySelector('#btn-aero')?.addEventListener('click', () => this.cb.onToggleAeroVectors());
     this.root.querySelector('#btn-light')?.addEventListener('click', () => this.cb.onToggleLights());
     this.root.querySelector('#btn-auth')?.addEventListener('click', () => this.cb.onToggleEngineCut());
+    this.root.querySelector('#btn-cold')?.addEventListener('click', () => this.cb.onColdStart());
     this.root.querySelector('#btn-mute')?.addEventListener('click', () => this.cb.onToggleMute());
     this.root.querySelector('#btn-reset')?.addEventListener('click', () => this.cb.onReset());
     this.root.querySelector('#btn-crash-reset')?.addEventListener('click', () => this.cb.onReset());
@@ -146,6 +155,7 @@ export class HudOverlay {
     plane: AirplaneState;
     controls: NormalizedControls;
     flightMode: FlightMode;
+    trimActive: boolean;
     cameraLabel: string;
     aeroVisible: boolean;
     lightOn: boolean;
@@ -170,6 +180,7 @@ export class HudOverlay {
     const btnCam = this.root.querySelector('#btn-cam');
     if (btnCam) btnCam.textContent = params.cameraLabel;
 
+    this.root.querySelector('#btn-trim')?.classList.toggle('active', params.trimActive);
     this.root.querySelector('#btn-aero')?.classList.toggle('active', params.aeroVisible);
     this.root.querySelector('#btn-light')?.classList.toggle('active', params.lightOn);
     this.root.querySelector('#btn-mute')?.classList.toggle('active', !params.muted);

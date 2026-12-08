@@ -187,6 +187,15 @@ async function bootstrap(): Promise<void> {
     },
     onCycleFlightMode: () => interlink.cycleFlightMode(),
     onToggleEngineCut: () => interlink.toggleEngineCut(),
+    onCaptureTrim: (reset) => interlink.toggleOrCaptureForceTrim(reset),
+    onColdStart: () => {
+      activeKind = 'helicopter';
+      const pad = HELIPADS[0];
+      heliPhysics.reset(
+        createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false, 0, true, true)
+      );
+      interlink.setEngineCut(true);
+    },
     onCycleCamera: () => camCtrl.cycleMode(),
     onToggleAeroVectors: () => {
       aeroVectorsVisible = !aeroVectorsVisible;
@@ -220,6 +229,15 @@ async function bootstrap(): Promise<void> {
       interlink.cycleFlightMode();
     } else if (e.code === 'KeyX') {
       interlink.toggleEngineCut();
+    } else if (e.code === 'KeyB') {
+      interlink.toggleOrCaptureForceTrim(e.altKey);
+    } else if (e.code === 'KeyG') {
+      activeKind = 'helicopter';
+      const pad = HELIPADS[0];
+      heliPhysics.reset(
+        createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false, 0, true, true)
+      );
+      interlink.setEngineCut(true);
     } else if (e.code === 'KeyL') {
       landingLightOn = !landingLightOn;
     } else if (e.code === 'KeyV') {
@@ -386,6 +404,7 @@ async function bootstrap(): Promise<void> {
       plane: planePhysics.state,
       controls,
       flightMode: controls.flightMode,
+      trimActive: interlink.getForceTrim().active,
       cameraLabel: camCtrl.getModeLabel(),
       aeroVisible: aeroVectorsVisible,
       lightOn: landingLightOn,

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyDeadzoneAndExpo,
+  applyForceTrim,
   autoTareFromSnapshot,
+  captureForceTrim,
   createDefaultCalibration,
+  createEmptyForceTrim,
   decodeFlightModeFromButtons,
   expandDynamicStops,
   mapAxisValue,
+  resetForceTrim,
 } from '../src/input/calibration';
 
 describe('RealFlight InterLink Plus Calibration & Mapping', () => {
@@ -64,5 +68,33 @@ describe('RealFlight InterLink Plus Calibration & Mapping', () => {
     expect(decodeFlightModeFromButtons({ '291': false, '292': true }, buttons)).toBe('helisas');
     expect(decodeFlightModeFromButtons({ '291': false, '292': false }, buttons)).toBe('raw');
     expect(decodeFlightModeFromButtons({ '291': true, '292': false }, buttons)).toBe('idleup3d');
+  });
+
+  it('captures, applies, clamps, and resets helicopter Force Trim cleanly', () => {
+    const empty = createEmptyForceTrim();
+    expect(empty.active).toBe(false);
+
+    const captured = captureForceTrim(0.12, -0.25, 0.08);
+    expect(captured.active).toBe(true);
+
+    // Neutral stick outputs captured trim offset
+    const neutralOut = applyForceTrim({ roll: 0, pitch: 0, yaw: 0 }, captured);
+    expect(neutralOut.roll).toBeCloseTo(0.12, 4);
+    expect(neutralOut.pitch).toBeCloseTo(-0.25, 4);
+    expect(neutralOut.yaw).toBeCloseTo(0.08, 4);
+
+    // Full stick deflection still reaches [-1, +1] bounds cleanly
+    const fullDeflect = applyForceTrim({ roll: 1, pitch: -1, yaw: 1 }, captured);
+    expect(fullDeflect.roll).toBe(1);
+    expect(fullDeflect.pitch).toBe(-1);
+    expect(fullDeflect.yaw).toBe(1);
+
+    const cleared = resetForceTrim();
+    expect(cleared.active).toBe(false);
+    expect(applyForceTrim({ roll: 0, pitch: 0, yaw: 0 }, cleared)).toEqual({
+      roll: 0,
+      pitch: 0,
+      yaw: 0,
+    });
   });
 });
