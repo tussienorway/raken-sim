@@ -14,7 +14,7 @@ En realistisk 240 Hz 3D helikopter- og flysimulator med førstepersons 3D-cockpi
   - Tip-Path-Plane (TPP) flapping (`beta0`, `beta1c`, `beta1s`) + Starflex navstivhet
   - In-Ground-Effect (IGE), Effective Translational Lift (ETL + 3/rev vibrasjon), Vortex Ring State (VRS + Vuichard lateral redning), hovedrotor reaksjonsmoment, halerotor anti-torque & LTE, sprag-clutch autorotasjon, og Cold-&-Dark turbinoppstart med statisk blade droop (`v1.1.0`)
   - 4-punkts fjær/demper meier med dynamisk rollover
-- **STOL Bush-Fly:** 6-panels strip-teori med propwash på haleplan, flaps, stall og 3-punkts halehjulunderstell.
+- **STOL Bush-Fly:** 6-panels strip-teori med propwash på haleplan, flaps, stall og 3-punkts halehjulunderstell (`7200 N` PT6A-klasse skyvekraft og realistisk rullemotstand `brakeFactor = 6` for Rullebane 09 avgang).
 
 ## 4. Avionikk, Verden & Scenarioer
 - **1P 3D-Cockpit:** Blender-genererte `heli_h125.glb` & `plane_bush.glb` med bevegelige stikker/pedaler og glass-cockpit EFIS/MFD (oppgradert i `v1.2.0` med Flight Path Vector `⊖` og Taktisk Moving-Map).

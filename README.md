@@ -1,16 +1,17 @@
-# Raken — Realistisk 3D Helikopter- og Flysimulator
+# Raken — Realistisk 3D Helikopter- og Flysimulator (`v2.0.0`)
 
-**Raken** er en 240 Hz førstepersons 3D helikopter- og flysimulator bygget for **RealFlight InterLink Plus (`061c:0010`)** på Linux med rå `evdev`-telemetri, Blender-genererte 3D-cockpiter og egne GLSL fjord-/vann-/rotorshadere.
+**Raken** er en 240 Hz førstepersons 3D helikopter- og flysimulator bygget for **RealFlight InterLink Plus (`061c:0010`)** på Linux med rå `evdev`-telemetri (0 % dødsone), Blender-genererte 3D-cockpiter og egne GLSL fjord-/vann-/rotorshadere.
 
 ![Raken H125 1P Cockpit](bilder/final_cockpit_day.png)
-![Nordsjø Oljeplattform i Sidevind](bilder/final_sunset_offshore_rig.png)
+![F6 Kystvakt-Fregatt & Replay](bilder/final_replay_frigate.png)
 
-## Høydepunkter
-- **0 % maskinvare-dødsone for InterLink Plus:** `server/evdev_interlink.py` leser `/dev/input/event*` direkte og strømmer til nettleseren via `/ws/interlink`, slik at Linux `joydev` sitt `flat=15`-filter omgås fullstendig.
-- **240 Hz BEMT helikopterfysikk (H125-klasse):** 12-asimut × 5-radial Blade Element Momentum Theory, Tip-Path-Plane flapping, IGE bakkeeffekt, ETL translasjonsløft, Vortex Ring State (VRS), halerotor anti-torque & LTE, sprag-clutch autorotasjon, og 4-punkts meier med dynamisk rollover.
-- **STOL Bush-Fly:** 6-panels vingeteori med propwash, flaps, stall og 3-punkts halehjulunderstell.
-- **1.-persons 3D-cockpit & EFIS:** Bevegelige sykliske/collective/throttle/pedal-kontroller, kunstig horisont, Slip/Skid-kule, dobbelnål `NR`/`NG`-turteller og Hover-Drift radar.
-- **GLSL-verden & WebAudio:** Rayleigh/Mie himmel, fjordvann med sanntids rotor-downwash-ringer, `440×440` fjordfjell, 3-lags grantrær, PAPI-lys, prosedyregenerert rotor-/BVI-/turbinlyd, 3D aero-vektor-inspektør (`V`) og 5 treningsscenarioer (`F1`–`F5`).
+## Høydepunkter (`v1.0.0` → `v2.0.0`)
+- **0 % maskinvare-dødsone for InterLink Plus (`v1.0.0`):** `server/evdev_interlink.py` leser `/dev/input/event*` direkte over WebSocket `/ws/interlink`, auto-tarerer fjærsentrerte akser og omgår Linux `joydev` sitt `flat=15`-filter.
+- **240 Hz BEMT helikopterfysikk (`v1.0.0` + `v1.1.0`):** 12-asimut × 5-radial Blade Element Momentum Theory med ekte **asimutal syklisk fjæring** (retreating blade stall), Tip-Path-Plane flapping, IGE bakkeeffekt, ETL translasjonsløft, Vortex Ring State + **Vuichard lateral redning**, sprag-clutch autorotasjon, **Cold & Dark oppstart med statisk blade droop (`G`)**, **Force Trim (`B`)** og 4-punkts meier med dynamisk rollover.
+- **STOL Bush-Fly (`v1.0.0` + `v2.0.0`):** 6-panels vingeteori (PT6A-klasse turboprop), propwash på haleplan, flaps (`ABS_RX`), stall-buffet og 3-punkts halehjulunderstell.
+- **1280×512 Dual PFD/MFD & KV Nordkapp (`v1.2.0`):** Grønn **Flight Path Vector (`⊖`)**, **Taktisk Moving Map (`Tab`)** med fjordkontur, `ENRK`, helipads og live skip, dobbelnål `NR`/`NG`-turteller, Slip/Skid-kule, samt seilende **Kystvakt-fregatt (`KV Nordkapp`, `F6`)** med ekte akterdekk-landing og medføring.
+- **Black-Box 3D Replay & Nordnorsk Snøbyge (`v1.3.0`):** 45 sekunders 60 Hz ringbuffer (`P`) med SLERP-interpolasjon, tidslinje-scrubber og fritt kamera, pluss `storm`-vær med 3D vinddrevet snøføyk.
+- **Verifisert lukket-sløyfe (`v2.0.0`):** Full autopilot-flytest på GPU (takeoff, hover, ETL + trim, `F6` + replay, STOL-avgang og autorotasjon) og 2-akse kodegjennomgang (`Standards` + `Spec`).
 
 ## Kom i gang
 ```bash
@@ -24,17 +25,19 @@ npm start
 | Tast | Funksjon |
 |---|---|
 | `1` / `2` | Bytt mellom Helikopter H125 og STOL Bush-Fly |
-| `F1`–`F5` | Velg scenario (Fjord, Hover, Oljeplattform, Fjelltopp 680m, Autorotasjon) |
+| `F1`–`F6` | Scenarioer (Fjord, Hover, Oljeplattform, Fjelltopp 680m, Autorotasjon, `KV Nordkapp`) |
 | `F` | Sykle flymodus (`HeliSAS` / `Rå Mekanisk` / `3D Idle-Up`) |
-| `X` | Motor kutt (Autorotasjon) |
-| `C` | Bytt kamera (`Cockpit 1P` / `Følgekamera` / `Spotter`) |
-| `V` | Vis/skjul 3D rotorblad-belastning og aerodynamiske krefter |
-| `T` / `L` | Bytt vær & tid på døgnet / Søkelys |
-| `K` / `Space` | Åpne InterLink kalibreringsveiviser / Sentrer stikker |
+| `B` / `Alt+B` | Sett / nullstill Helikopter **Force Trim** |
+| `G` / `X` | **Kaldstart** (Cold & Dark) / **Motor kutt** (Autorotasjon) |
+| `Tab` | Bytt senter-MFD (`Auto` / `Moving Map` / `Hover Pad-Radar`) |
+| `P` | **Instant 3D Reprise** (tidslinje-scrubber + fritt kamera `C`) |
+| `C` / `V` | Kamera (`Cockpit 1P` / `Følge` / `Spot`) / 3D Aero-vektorer |
+| `T` / `L` | Vær (`Klar dag`, `Kveldssol`, `Fjordtåke`, `Natt`, `Snøbyge`) / Søkelys |
+| `K` / `Space` | InterLink kalibreringsveiviser (+ vind/expo) / Sentrer stikker |
 
 ## Verifisering og tester
 ```bash
-npm run test:unit   # Vitest deterministiske fysikk- og kalibreringstester
+npm run test:unit   # 26/26 Vitest fysikk-, kalibrerings-, scenario- og replaytester
 npm run build       # TypeScript + Vite produksjonsbygg
-npm run test:e2e    # Playwright WebGL2 GPU-verifisering ved 1360x768
+npm test            # Full enhets- + Playwright GPU E2E-suite (60+ FPS ved 1360x768)
 ```

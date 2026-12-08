@@ -96,6 +96,22 @@ export class ScenarioManager {
     this.statusText = SCENARIOS[id].brief;
   }
 
+  public getTargetPos(timeSec: number): { x: number; y: number; z: number } {
+    if (this.activeId === 'ship') {
+      const sp = getShipPose(timeSec);
+      return { x: sp.deckX, y: sp.deckY + 0.6, z: sp.deckZ };
+    }
+    if (this.activeId === 'rig') {
+      return {
+        x: HELIPADS[4].x,
+        y: HELIPADS[4].y + getRigMotion(timeSec).dy + 0.6,
+        z: HELIPADS[4].z,
+      };
+    }
+    const def = SCENARIOS[this.activeId];
+    return def.targetPos ?? { x: HELIPADS[0].x, y: HELIPADS[0].y, z: HELIPADS[0].z };
+  }
+
   public update(
     kind: AircraftKind,
     heli: HelicopterState,

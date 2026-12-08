@@ -66,8 +66,8 @@ export class HudOverlay {
           <button class="hud-pill" id="btn-aero" title="3D Krefter (V)">Aero</button>
           <button class="hud-pill" id="btn-light" title="Søkelys (L)">Lys</button>
           <button class="hud-pill" id="btn-auth" title="Motor kutt / Autorotasjon (X)">Motor PÅ</button>
-          <button class="hud-pill" id="btn-cold" title="Cold &amp; Dark oppstart (G)">Cold</button>
-          <button class="hud-pill" id="btn-replay" title="Instant 3D Replay (P)">Replay</button>
+          <button class="hud-pill" id="btn-cold" title="Kaldstart oppstart (G)">Kaldstart</button>
+          <button class="hud-pill" id="btn-replay" title="Instant 3D Reprise (P)">Reprise</button>
           <button class="hud-pill" id="btn-mute" title="Lyd av/på (M)">Lyd</button>
           <button class="hud-pill" id="btn-reset" title="Reset (R)">Reset</button>
         </div>
@@ -81,7 +81,7 @@ export class HudOverlay {
       <div class="hud-scenario-card" id="hud-scenario-card"></div>
 
       <div class="replay-bar hidden" id="replay-bar">
-        <span class="replay-tag">REPLAY</span>
+        <span class="replay-tag">REPRISE</span>
         <button class="mini-btn" id="rep-pause">Pause</button>
         <button class="mini-btn" id="rep-back">-10s</button>
         <button class="mini-btn" id="rep-speed">1.0x</button>

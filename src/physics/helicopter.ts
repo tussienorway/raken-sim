@@ -141,7 +141,8 @@ export function createInitialHelicopterState(
   engineCut = false,
   coldAndDark = false
 ): HelicopterState {
-  const quat = quatFromEulerYXZ((headingDeg * Math.PI) / 180, 0, 0);
+  // Right-handed +Y up: +90 deg compass heading (East +X) is -90 deg rotation around +Y
+  const quat = quatFromEulerYXZ((-headingDeg * Math.PI) / 180, 0, 0);
   const vel =
     forwardSpeedMs > 0
       ? quatRotateVec(quat, vec3(0, 0, -forwardSpeedMs))

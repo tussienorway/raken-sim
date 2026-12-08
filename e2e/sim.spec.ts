@@ -70,6 +70,9 @@ test.describe('Raken Simulator Full End-to-End GPU & InterLink Verification', ()
     await page.waitForTimeout(700);
     await page.screenshot({ path: 'bilder/final_night_cockpit.png' });
 
+    await page.keyboard.press('KeyT'); // storm
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: 'bilder/final_snowstorm.png' });
     await page.keyboard.press('KeyT'); // day
     await page.keyboard.press('Digit2'); // airplane
     await page.waitForTimeout(700);

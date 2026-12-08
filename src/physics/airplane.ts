@@ -61,7 +61,7 @@ export const PLANE_SPECS = {
   wingArea: 16.8,
   wingSpan: 11.2,
   chord: 1.5,
-  maxThrustN: 5100, // STOL Turboprop Bush Plane (~450 shp)
+  maxThrustN: 7200, // STOL Turboprop Bush Plane (~480 shp PT6A class)
   gravity: 9.80665,
 } as const;
 
@@ -108,7 +108,8 @@ export function createInitialAirplaneState(
   startAirborne = false,
   forwardSpeedMs = 0
 ): AirplaneState {
-  const quat = quatFromEulerYXZ((headingDeg * Math.PI) / 180, startAirborne ? 0.02 : 0.08, 0);
+  // Right-handed +Y up: +90 deg compass heading (East +X) is -90 deg rotation around +Y
+  const quat = quatFromEulerYXZ((-headingDeg * Math.PI) / 180, startAirborne ? 0.02 : 0.08, 0);
   const vel = forwardSpeedMs > 0 ? quatRotateVec(quat, vec3(0, 0, -forwardSpeedMs)) : vec3(0, 0, 0);
   return {
     pos: { ...pos },
@@ -337,7 +338,7 @@ export class AirplanePhysics {
         const steerAngle = i === 2 ? rudderCmd * 0.35 : 0;
         const latSteerVel = vLat - steerAngle * vLong;
         const fLat = clamp(-latSteerVel * 4800, -0.9 * fnMag, 0.9 * fnMag);
-        const brakeFactor = controls.collective < 0.04 && Math.abs(vLong) < 35 ? 1600 : 45;
+        const brakeFactor = controls.collective < 0.04 && Math.abs(vLong) < 35 ? 1600 : 6;
         const fLong = clamp(-vLong * brakeFactor, -0.5 * fnMag, 0.5 * fnMag);
 
         const fPtW = add3(fn, add3(scale3(rightW, fLat), scale3(fwdW, fLong)));

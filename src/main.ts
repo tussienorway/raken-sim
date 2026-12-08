@@ -119,6 +119,27 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  const startColdHelicopter = () => {
+    recorder.exitReplay();
+    recorder.clear();
+    activeKind = 'helicopter';
+    const pad = HELIPADS[0];
+    heliPhysics.reset(
+      createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false, 0, true, true)
+    );
+    interlink.setEngineCut(true);
+    scenarios.startScenario(
+      activeScenario as 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship',
+      heliPhysics.state.headingDeg
+    );
+  };
+
+  const selectScenario = (id: 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship') => {
+    activeScenario = id;
+    hud.setScenarioSelect(id);
+    resetCurrentScenario();
+  };
+
   const resetCurrentScenario = () => {
     recorder.exitReplay();
     recorder.clear();
@@ -203,9 +224,7 @@ async function bootstrap(): Promise<void> {
       resetCurrentScenario();
     },
     onSelectScenario: (id) => {
-      activeScenario = id;
-      hud.setScenarioSelect(id);
-      resetCurrentScenario();
+      selectScenario(id as 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship');
     },
     onSelectWeather: (id) => {
       applyWeather(id);
@@ -214,14 +233,7 @@ async function bootstrap(): Promise<void> {
     onCycleFlightMode: () => interlink.cycleFlightMode(),
     onToggleEngineCut: () => interlink.toggleEngineCut(),
     onCaptureTrim: (reset) => interlink.toggleOrCaptureForceTrim(reset),
-    onColdStart: () => {
-      activeKind = 'helicopter';
-      const pad = HELIPADS[0];
-      heliPhysics.reset(
-        createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false, 0, true, true)
-      );
-      interlink.setEngineCut(true);
-    },
+    onColdStart: startColdHelicopter,
     onCycleCamera: () => camCtrl.cycleMode(),
     onToggleAeroVectors: () => {
       aeroVectorsVisible = !aeroVectorsVisible;
@@ -264,12 +276,7 @@ async function bootstrap(): Promise<void> {
     } else if (e.code === 'KeyB') {
       interlink.toggleOrCaptureForceTrim(e.altKey);
     } else if (e.code === 'KeyG') {
-      activeKind = 'helicopter';
-      const pad = HELIPADS[0];
-      heliPhysics.reset(
-        createInitialHelicopterState(vec3(pad.x, pad.y + 0.96, pad.z), 0, false, 0, true, true)
-      );
-      interlink.setEngineCut(true);
+      startColdHelicopter();
     } else if (e.code === 'KeyL') {
       landingLightOn = !landingLightOn;
     } else if (e.code === 'KeyV') {
@@ -289,36 +296,17 @@ async function bootstrap(): Promise<void> {
       hud.setWeatherSelect(next);
     } else if (e.code === 'KeyP') {
       toggleReplay();
-    } else if (e.code === 'F1') {
+    } else if (['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].includes(e.code)) {
       e.preventDefault();
-      activeScenario = 'free';
-      hud.setScenarioSelect('free');
-      resetCurrentScenario();
-    } else if (e.code === 'F2') {
-      e.preventDefault();
-      activeScenario = 'hover';
-      hud.setScenarioSelect('hover');
-      resetCurrentScenario();
-    } else if (e.code === 'F3') {
-      e.preventDefault();
-      activeScenario = 'rig';
-      hud.setScenarioSelect('rig');
-      resetCurrentScenario();
-    } else if (e.code === 'F4') {
-      e.preventDefault();
-      activeScenario = 'alpine';
-      hud.setScenarioSelect('alpine');
-      resetCurrentScenario();
-    } else if (e.code === 'F5') {
-      e.preventDefault();
-      activeScenario = 'auto';
-      hud.setScenarioSelect('auto');
-      resetCurrentScenario();
-    } else if (e.code === 'F6') {
-      e.preventDefault();
-      activeScenario = 'ship';
-      hud.setScenarioSelect('ship');
-      resetCurrentScenario();
+      const map: Record<string, 'free' | 'hover' | 'rig' | 'alpine' | 'auto' | 'ship'> = {
+        F1: 'free',
+        F2: 'hover',
+        F3: 'rig',
+        F4: 'alpine',
+        F5: 'auto',
+        F6: 'ship',
+      };
+      selectScenario(map[e.code]);
     } else if (e.code === 'Tab') {
       e.preventDefault();
       const order: MfdMode[] = ['auto', 'map', 'hover'];
@@ -379,9 +367,12 @@ async function bootstrap(): Promise<void> {
     const displayHeli = { ...heliPhysics.state };
     const displayPlane = { ...planePhysics.state };
 
+    let worldTimeSec = simTimeSec;
+
     if (recorder.isReplaying()) {
       const rf = recorder.stepReplay(frameDt);
       if (rf) {
+        worldTimeSec = rf.timeSec;
         renderKind = rf.kind;
         renderPos = rf.pos;
         renderQuat = rf.quat;
@@ -393,21 +384,32 @@ async function bootstrap(): Promise<void> {
           yaw: rf.yaw,
         };
         displayHeli.pos = rf.pos;
+        displayHeli.vel = rf.vel;
         displayHeli.quat = rf.quat;
         displayHeli.nrNorm = rf.nrNorm;
         displayHeli.ngNorm = rf.ngNorm;
+        displayHeli.torquePct = rf.torquePct;
         displayHeli.beta0 = rf.beta0;
         displayHeli.beta1c = rf.beta1c;
         displayHeli.beta1s = rf.beta1s;
         displayHeli.rotorThrustN = rf.rotorThrustN;
         displayHeli.aglMeters = rf.aglMeters;
         displayHeli.iasMs = rf.iasMs;
+        displayHeli.vsiMs = rf.vsiMs;
+        displayHeli.headingDeg = rf.headingDeg;
+        displayHeli.pitchDeg = rf.pitchDeg;
+        displayHeli.rollDeg = rf.rollDeg;
         displayPlane.pos = rf.pos;
+        displayPlane.vel = rf.vel;
         displayPlane.quat = rf.quat;
         displayPlane.propRpm = rf.propRpm;
         displayPlane.flapsNorm = rf.flapsNorm;
         displayPlane.aglMeters = rf.aglMeters;
         displayPlane.iasMs = rf.iasMs;
+        displayPlane.vsiMs = rf.vsiMs;
+        displayPlane.headingDeg = rf.headingDeg;
+        displayPlane.pitchDeg = rf.pitchDeg;
+        displayPlane.rollDeg = rf.rollDeg;
       }
     } else {
       accumulator += frameDt;
@@ -423,21 +425,29 @@ async function bootstrap(): Promise<void> {
         steps++;
       }
 
+      worldTimeSec = simTimeSec;
       renderPos = activeKind === 'helicopter' ? heliPhysics.state.pos : planePhysics.state.pos;
       renderQuat = activeKind === 'helicopter' ? heliPhysics.state.quat : planePhysics.state.quat;
-      recorder.record({
+      const recSrc = activeKind === 'helicopter' ? heliPhysics.state : planePhysics.state;
+      recorder.recordFrame({
         timeSec: simTimeSec,
         kind: activeKind,
         pos: renderPos,
+        vel: recSrc.vel,
         quat: renderQuat,
         nrNorm: heliPhysics.state.nrNorm,
         ngNorm: heliPhysics.state.ngNorm,
+        torquePct: heliPhysics.state.torquePct,
         beta0: heliPhysics.state.beta0,
         beta1c: heliPhysics.state.beta1c,
         beta1s: heliPhysics.state.beta1s,
         rotorThrustN: heliPhysics.state.rotorThrustN,
-        aglMeters: activeKind === 'helicopter' ? heliPhysics.state.aglMeters : planePhysics.state.aglMeters,
-        iasMs: activeKind === 'helicopter' ? heliPhysics.state.iasMs : planePhysics.state.iasMs,
+        aglMeters: recSrc.aglMeters,
+        iasMs: recSrc.iasMs,
+        vsiMs: recSrc.vsiMs,
+        headingDeg: recSrc.headingDeg,
+        pitchDeg: recSrc.pitchDeg,
+        rollDeg: recSrc.rollDeg,
         propRpm: planePhysics.state.propRpm,
         flapsNorm: planePhysics.state.flapsNorm,
         roll: controls.roll,
@@ -459,9 +469,9 @@ async function bootstrap(): Promise<void> {
     sunLight.position.copy(sunLight.target.position).addScaledVector(preset.sunDir, 220);
 
     const rotorWorldPos = aircraftView.getMainRotorWorldPos();
-    const surfUnder = sampleWorldSurface(renderPos.x, renderPos.z, simTimeSec);
+    const surfUnder = sampleWorldSurface(renderPos.x, renderPos.z, worldTimeSec);
     world.update(
-      simTimeSec,
+      worldTimeSec,
       windCfg.fromDeg,
       windCfg.speedMs,
       preset,
@@ -477,7 +487,7 @@ async function bootstrap(): Promise<void> {
       renderControls,
       frameDt,
       landingLightOn,
-      simTimeSec
+      worldTimeSec
     );
     rotorVfx.update(
       renderKind === 'helicopter',
@@ -486,7 +496,7 @@ async function bootstrap(): Promise<void> {
       aircraftView.container.quaternion,
       surfUnder,
       frameDt,
-      simTimeSec
+      worldTimeSec
     );
     aeroViz.update(
       renderKind,
@@ -495,37 +505,25 @@ async function bootstrap(): Promise<void> {
       rotorWorldPos,
       aircraftView.container.quaternion
     );
-    soundEngine.update(renderKind, displayHeli, displayPlane, simTimeSec);
-    const scHud = scenarios.update(renderKind, displayHeli, displayPlane, frameDt, simTimeSec);
-    camCtrl.update(camera, renderPos, renderQuat, renderKind, activeG, shake, simTimeSec, frameDt);
+    soundEngine.update(renderKind, displayHeli, displayPlane, worldTimeSec);
+    const scHud = scenarios.update(renderKind, displayHeli, displayPlane, frameDt, worldTimeSec);
+    camCtrl.update(camera, renderPos, renderQuat, renderKind, activeG, shake, worldTimeSec, frameDt);
     weatherVfx.update(activeWeather === 'storm', camera.position, displayHeli.windWorld, frameDt);
-    skyDome.update(camera.position, simTimeSec);
+    skyDome.update(camera.position, worldTimeSec);
 
     const modeLabels = { helisas: 'HeliSAS STAB', raw: 'RÅ MEKANISK', idleup3d: '3D IDLE-UP' };
-    const shipNow = getShipPose(simTimeSec);
-    const activeTarget =
-      activeScenario === 'ship'
-        ? { x: shipNow.deckX, y: shipNow.deckY, z: shipNow.deckZ }
-        : activeScenario === 'rig'
-          ? { x: HELIPADS[4].x, y: HELIPADS[4].y, z: HELIPADS[4].z }
-          : activeScenario === 'alpine'
-            ? { x: HELIPADS[3].x, y: HELIPADS[3].y, z: HELIPADS[3].z }
-            : activeScenario === 'auto'
-              ? { x: RUNWAY_ENRK.centerX, y: RUNWAY_ENRK.elevation, z: RUNWAY_ENRK.centerZ }
-              : { x: HELIPADS[0].x, y: HELIPADS[0].y, z: HELIPADS[0].z };
-
     avionics.update({
-      kind: activeKind,
-      heli: heliPhysics.state,
-      plane: planePhysics.state,
+      kind: renderKind,
+      heli: displayHeli,
+      plane: displayPlane,
       flightModeLabel: modeLabels[controls.flightMode],
       nightMode: activeWeather === 'night',
       trimActive: interlink.getForceTrim().active,
       mfdMode,
-      timeSec: simTimeSec,
+      timeSec: worldTimeSec,
       windFromDeg: windCfg.fromDeg,
       windSpeedMs: windCfg.speedMs,
-      targetPos: activeTarget,
+      targetPos: scenarios.getTargetPos(worldTimeSec),
     });
 
     wizard.tick();

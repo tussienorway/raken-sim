@@ -4,15 +4,21 @@ export interface ReplayFrame {
   timeSec: number;
   kind: 'helicopter' | 'airplane';
   pos: Vec3;
+  vel: Vec3;
   quat: Quat;
   nrNorm: number;
   ngNorm: number;
+  torquePct: number;
   beta0: number;
   beta1c: number;
   beta1s: number;
   rotorThrustN: number;
   aglMeters: number;
   iasMs: number;
+  vsiMs: number;
+  headingDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
   propRpm: number;
   flapsNorm: number;
   roll: number;
@@ -20,6 +26,8 @@ export interface ReplayFrame {
   collective: number;
   yaw: number;
 }
+
+const MIN_SAMPLE_INTERVAL_SEC = 1 / 60; // Guarantees >= 45s ring buffer regardless of monitor refresh rate
 
 function slerpQuat(qa: Quat, qb: Quat, t: number): Quat {
   let bx = qb.x, by = qb.y, bz = qb.z, bw = qb.w;
@@ -48,8 +56,13 @@ function slerpQuat(qa: Quat, qb: Quat, t: number): Quat {
   };
 }
 
+function lerpAngleDeg(a: number, b: number, t: number): number {
+  let diff = ((b - a + 540) % 360) - 180;
+  return (a + diff * t + 360) % 360;
+}
+
 /**
- * Pure Black-Box Flight Data Recorder supporting bounded ring buffering
+ * Pure Black-Box Flight Data Recorder supporting a 60 Hz rate-limited 2,700-frame ring buffer (45s)
  * and smooth linear/SLERP replay sampling without mutating recorded history.
  */
 export class FlightRecorder {
@@ -68,11 +81,16 @@ export class FlightRecorder {
     this.paused = false;
   }
 
-  public record(frame: ReplayFrame): void {
+  public recordFrame(frame: ReplayFrame): void {
     if (this.replaying) return;
+    const prev = this.frames[this.frames.length - 1];
+    if (prev && frame.timeSec - prev.timeSec < MIN_SAMPLE_INTERVAL_SEC - 1e-4) {
+      return;
+    }
     this.frames.push({
       ...frame,
       pos: { ...frame.pos },
+      vel: { ...frame.vel },
       quat: { ...frame.quat },
     });
     if (this.frames.length > this.maxFrames) {
@@ -149,7 +167,6 @@ export class FlightRecorder {
     const tStart = this.frames[0].timeSec;
     const tQuery = clamp(tStart + offsetSec, tStart, this.frames[this.frames.length - 1].timeSec);
 
-    // Binary search for bracketing frames
     let lo = 0;
     let hi = this.frames.length - 1;
     while (lo + 1 < hi) {
@@ -171,15 +188,25 @@ export class FlightRecorder {
         y: lerp(a.pos.y, b.pos.y, alpha),
         z: lerp(a.pos.z, b.pos.z, alpha),
       },
+      vel: {
+        x: lerp(a.vel.x, b.vel.x, alpha),
+        y: lerp(a.vel.y, b.vel.y, alpha),
+        z: lerp(a.vel.z, b.vel.z, alpha),
+      },
       quat: slerpQuat(a.quat, b.quat, alpha),
       nrNorm: lerp(a.nrNorm, b.nrNorm, alpha),
       ngNorm: lerp(a.ngNorm, b.ngNorm, alpha),
+      torquePct: lerp(a.torquePct, b.torquePct, alpha),
       beta0: lerp(a.beta0, b.beta0, alpha),
       beta1c: lerp(a.beta1c, b.beta1c, alpha),
       beta1s: lerp(a.beta1s, b.beta1s, alpha),
       rotorThrustN: lerp(a.rotorThrustN, b.rotorThrustN, alpha),
       aglMeters: lerp(a.aglMeters, b.aglMeters, alpha),
       iasMs: lerp(a.iasMs, b.iasMs, alpha),
+      vsiMs: lerp(a.vsiMs, b.vsiMs, alpha),
+      headingDeg: lerpAngleDeg(a.headingDeg, b.headingDeg, alpha),
+      pitchDeg: lerp(a.pitchDeg, b.pitchDeg, alpha),
+      rollDeg: lerp(a.rollDeg, b.rollDeg, alpha),
       propRpm: lerp(a.propRpm, b.propRpm, alpha),
       flapsNorm: lerp(a.flapsNorm, b.flapsNorm, alpha),
       roll: lerp(a.roll, b.roll, alpha),

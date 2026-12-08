@@ -26,6 +26,20 @@ export interface AvionicsTelemetry {
  * - Center MFD: Tactical Moving Map (coastline, ENRK, helipads, live KV Nordkapp ship, course line) or Hover Drift Pad-Radar (Tab)
  * - Right EICAS: Dual-Needle NR/NG Tachometer, Torque %, TOT °C, Collective/IGE/ETL & Force Trim status
  */
+/** Projects world velocity into aircraft forward (+vFwd) and starboard (+vRight) components. */
+function projectHorizontalBodyVel(
+  vel: { x: number; z: number },
+  headingDeg: number
+): { vFwd: number; vRight: number } {
+  const hdgRad = (headingDeg * Math.PI) / 180;
+  const sinH = Math.sin(hdgRad);
+  const cosH = Math.cos(hdgRad);
+  return {
+    vFwd: vel.x * sinH - vel.z * cosH,
+    vRight: vel.x * cosH + vel.z * sinH,
+  };
+}
+
 export class AvionicsCanvas {
   public readonly canvas: HTMLCanvasElement;
   public readonly texture: THREE.CanvasTexture;
@@ -114,11 +128,7 @@ export class AvionicsCanvas {
     const speed = Math.hypot(vel.x, vel.y, vel.z);
     if (speed < 2.6) return { active: false, dPitchDeg: 0, dYawDeg: 0 };
 
-    const hdgRad = (headingDeg * Math.PI) / 180;
-    const sinH = Math.sin(hdgRad);
-    const cosH = Math.cos(hdgRad);
-    const vFwd = vel.x * sinH - vel.z * cosH;
-    const vRight = vel.x * cosH + vel.z * sinH;
+    const { vFwd, vRight } = projectHorizontalBodyVel(vel, headingDeg);
 
     const flightPathPitch = (Math.atan2(vel.y, Math.max(0.5, vFwd)) * 180) / Math.PI;
     const flightPathYaw = (Math.atan2(vRight, Math.max(0.5, vFwd)) * 180) / Math.PI;
@@ -434,11 +444,7 @@ export class AvionicsCanvas {
     ctx.lineTo(cx, cy + r);
     ctx.stroke();
 
-    const hdgRad = (heli.headingDeg * Math.PI) / 180;
-    const sinH = Math.sin(hdgRad);
-    const cosH = Math.cos(hdgRad);
-    const vFwd = heli.vel.x * sinH - heli.vel.z * cosH;
-    const vRight = heli.vel.x * cosH + heli.vel.z * sinH;
+    const { vFwd, vRight } = projectHorizontalBodyVel(heli.vel, heli.headingDeg);
 
     const scale = r / 13;
     const vx = Math.max(-r + 8, Math.min(r - 8, vRight * scale));
