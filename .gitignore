@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.vite/
+*.log
+.env*
+bilder/v1_*
+bilder/pass1_*
